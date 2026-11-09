@@ -444,7 +444,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
           )}
           {tab === "changes" && hasRepo && (
             <div className="min-h-0 flex-1" style={textScale !== 1 ? { zoom: textScale } : undefined}>
-              <ChangesView agent={agent} queue={queue} active={tab === "changes"} onError={onError} onNotice={onNotice} />
+              <ChangesView agent={agent} queue={queue} active={tab === "changes"} onError={onError} onNotice={onNotice} onConfirm={onConfirm} />
             </div>
           )}
           {tab === "artifacts" && (

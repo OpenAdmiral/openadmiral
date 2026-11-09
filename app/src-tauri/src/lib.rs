@@ -16,6 +16,7 @@ mod mission;
 mod netwatch;
 mod plugin_files;
 mod power;
+mod pr;
 mod pty;
 mod restart;
 mod resume;
@@ -1560,6 +1561,9 @@ pub fn run() {
             folder_trusted,
             git_root,
             changes::agent_changes,
+            pr::pr_status,
+            pr::pr_failed_log,
+            pr::pr_merge,
             scripts::workspace_info,
             scripts::workspace_scripts_save,
             scripts::workspace_setup,

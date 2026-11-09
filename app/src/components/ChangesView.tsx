@@ -1,6 +1,8 @@
 import { AddCircleLinearIcon, AltArrowDownLinearIcon, ChatSquareLinearIcon, RefreshLinearIcon, SquareShareLineLinearIcon, TrashBinMinimalisticLinearIcon } from "@solar-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { diffRows, loadChanges, prPrompt, reviewPrompt, type Changes, type DiffRow, type FileChange, type LineComment } from "@/lib/changes";
+import { requestOpen } from "@/lib/linkGate";
+import { fixPrompt, mergeBlock, prFailedLog, prMerge, prStatus, reviewCommentsPrompt, updatePrompt, type PullRequest, type ReviewComment } from "@/lib/pr";
 import { emptyQueue, newItemId, saveQueue, type QueueEntry } from "@/lib/queue";
 import type { Agent } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -10,13 +12,20 @@ const drafts = new Map<string, LineComment[]>();
 
 const BIG_FILE_ROWS = 400;
 
-type Props = { agent: Agent; queue?: QueueEntry; active: boolean; onError: (m: string) => void; onNotice: (m: string) => void };
+type Props = {
+  agent: Agent;
+  queue?: QueueEntry;
+  active: boolean;
+  onError: (m: string) => void;
+  onNotice: (m: string) => void;
+  onConfirm?: (c: { title: string; body: string; action: string; run: () => Promise<void> }) => void;
+};
 
 /**
  * The Changes tab: what the agent changed since its branch started, file by file, with
  * notes on any line that go back to the agent as one prompt, and a pull request in a click.
  */
-export function ChangesView({ agent, queue, active, onError, onNotice }: Props) {
+export function ChangesView({ agent, queue, active, onError, onNotice, onConfirm }: Props) {
   const [changes, setChanges] = useState<Changes | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,7 +37,19 @@ export function ChangesView({ agent, queue, active, onError, onNotice }: Props) 
       return next;
     });
 
+  // The branch's pull request on GitHub, if it has one (checks, review comments, merge).
+  const [pr, setPr] = useState<PullRequest | null>(null);
+  const loadPr = useCallback(() => void prStatus(agent.cwd).then(setPr, () => setPr(null)), [agent.cwd]);
+  useEffect(() => {
+    if (!active) return;
+    loadPr();
+    // Checks move on their own: read them again every half minute while the tab is open.
+    const t = setInterval(loadPr, 30_000);
+    return () => clearInterval(t);
+  }, [active, loadPr]);
+
   const load = useCallback(() => {
+    loadPr();
     setLoading(true);
     loadChanges(agent.cwd).then(
       (c) => {
@@ -103,7 +124,7 @@ export function ChangesView({ agent, queue, active, onError, onNotice }: Props) 
         <button onClick={load} disabled={loading} title="Read the changes again" className="flex items-center gap-1 rounded-md px-2 py-1 text-ink-3 transition-colors hover:bg-line hover:text-ink disabled:opacity-50">
           <RefreshLinearIcon size={14} className={cn(loading && "animate-spin")} /> Refresh
         </button>
-        {onBranch && (
+        {onBranch && !pr && (
           <button
             onClick={() => void send(prPrompt(changes), "A pull request request")}
             title="Ask the agent to commit, push and open a pull request with gh"
@@ -114,6 +135,7 @@ export function ChangesView({ agent, queue, active, onError, onNotice }: Props) 
         )}
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {pr && <PrPanel pr={pr} cwd={agent.cwd} send={send} onError={onError} onNotice={onNotice} onConfirm={onConfirm} reload={loadPr} />}
         {changes.files.length === 0 && (
           <p className="pt-10 text-center text-sm text-ink-3">{onBranch ? "No changes on this branch yet." : "Nothing changed since the last commit."}</p>
         )}
@@ -122,6 +144,7 @@ export function ChangesView({ agent, queue, active, onError, onNotice }: Props) 
             key={`${f.from ?? ""}>${f.path}`}
             file={f}
             comments={comments.filter((c) => c.path === f.path)}
+            github={pr?.comments.filter((c) => c.path === f.path) ?? []}
             onComment={(c) => setComments((cs) => [...cs, c])}
             onRemove={(id) => setComments((cs) => cs.filter((c) => c.id !== id))}
           />
@@ -157,7 +180,20 @@ const STATUS: Record<FileChange["status"], { letter: string; tone: string }> = {
   modified: { letter: "M", tone: "text-amber-600 dark:text-amber-400" },
 };
 
-function FileDiff({ file, comments, onComment, onRemove }: { file: FileChange; comments: LineComment[]; onComment: (c: LineComment) => void; onRemove: (id: string) => void }) {
+function FileDiff({
+  file,
+  comments,
+  github,
+  onComment,
+  onRemove,
+}: {
+  file: FileChange;
+  comments: LineComment[];
+  /** Review comments left on GitHub, shown under their line. */
+  github: ReviewComment[];
+  onComment: (c: LineComment) => void;
+  onRemove: (id: string) => void;
+}) {
   const rows = useMemo(() => diffRows(file.hunks), [file.hunks]);
   const [open, setOpen] = useState(rows.length <= BIG_FILE_ROWS);
   const [writing, setWriting] = useState<number | null>(null);
@@ -190,6 +226,8 @@ function FileDiff({ file, comments, onComment, onRemove }: { file: FileChange; c
                     key={i}
                     row={r}
                     comments={comments.filter((c) => r.kind !== "hunk" && r.kind !== "note" && c.line === (c.side === "old" ? r.old : r.new) && sideOf(r) === c.side)}
+                    github={r.kind === "hunk" || r.kind === "note" ? [] : github.filter((g) => !g.replyTo && g.line === (g.side === "LEFT" ? r.old : r.new) && (g.side === "LEFT") === (sideOf(r) === "old"))}
+                    replies={github}
                     writing={writing === i}
                     onWrite={() => setWriting(i)}
                     onCancel={() => setWriting(null)}
@@ -216,6 +254,8 @@ const sideOf = (r: DiffRow): "old" | "new" => (r.kind === "del" ? "old" : "new")
 function Row({
   row,
   comments,
+  github,
+  replies,
   writing,
   onWrite,
   onCancel,
@@ -224,6 +264,8 @@ function Row({
 }: {
   row: DiffRow;
   comments: LineComment[];
+  github: ReviewComment[];
+  replies: ReviewComment[];
   writing: boolean;
   onWrite: () => void;
   onCancel: () => void;
@@ -282,6 +324,22 @@ function Row({
           </td>
         </tr>
       ))}
+      {github.map((g) => (
+        <tr key={`gh-${g.id}`}>
+          <td colSpan={3} className="px-3 py-1.5">
+            <div className="max-w-[640px] rounded-lg border border-line-strong bg-panel px-3 py-2 font-sans text-[13px] text-ink">
+              {[g, ...replies.filter((r) => r.replyTo === g.id)].map((c, i) => (
+                <div key={c.id} className={cn(i > 0 && "mt-1.5 border-t border-line pt-1.5")}>
+                  <button onClick={() => requestOpen(c.url)} className="text-[11.5px] font-semibold text-ink-2 hover:underline">
+                    @{c.author} on GitHub
+                  </button>
+                  <p className="whitespace-pre-wrap text-ink-2">{c.body}</p>
+                </div>
+              ))}
+            </div>
+          </td>
+        </tr>
+      ))}
       {writing && (
         <tr>
           <td colSpan={3} className="px-3 py-1.5">
@@ -319,5 +377,138 @@ function NoteEditor({ onCancel, onSave }: { onCancel: () => void; onSave: (text:
         </button>
       </div>
     </div>
+  );
+}
+
+const CHECK_TONE: Record<string, string> = {
+  pass: "text-green-600 dark:text-green-400",
+  fail: "text-red-600 dark:text-red-400",
+  pending: "text-amber-600 dark:text-amber-400",
+  skipped: "text-ink-3",
+};
+const CHECK_MARK: Record<string, string> = { pass: "✓", fail: "✕", pending: "●", skipped: "–" };
+
+/** The branch's pull request: state, checks (a failed one goes to the agent), review comments, merge. */
+function PrPanel({
+  pr,
+  cwd,
+  send,
+  onError,
+  onNotice,
+  onConfirm,
+  reload,
+}: {
+  pr: PullRequest;
+  cwd: string;
+  send: (text: string, what: string) => Promise<boolean>;
+  onError: (m: string) => void;
+  onNotice: (m: string) => void;
+  onConfirm?: Props["onConfirm"];
+  reload: () => void;
+}) {
+  const [fixing, setFixing] = useState<string | null>(null);
+  const [method, setMethod] = useState<"squash" | "merge" | "rebase">("squash");
+  const block = mergeBlock(pr);
+  const threads = pr.comments.filter((c) => !c.replyTo);
+  const failed = pr.checks.filter((c) => c.state === "fail");
+  const fix = async (name: string) => {
+    const check = pr.checks.find((c) => c.name === name);
+    if (!check) return;
+    setFixing(name);
+    const log = check.runId ? await prFailedLog(cwd, check.runId).catch(() => null) : null;
+    await send(fixPrompt(pr, check, log), `The failed check ${check.name}`);
+    setFixing(null);
+  };
+  const merge = () => {
+    const run = async () => {
+      try {
+        onNotice(await prMerge(cwd, pr.number, method));
+        reload();
+      } catch (e) {
+        onError(String(e));
+      }
+    };
+    const body = `${method === "squash" ? "Squash and merge" : method === "rebase" ? "Rebase and merge" : "Merge"} #${pr.number} into ${pr.base} on GitHub.${block ? ` Note: ${block}` : ""}`;
+    if (onConfirm) onConfirm({ title: `Merge pull request #${pr.number}?`, body, action: "Merge", run });
+    else void run();
+  };
+  const state = pr.state === "MERGED" ? "Merged" : pr.state === "CLOSED" ? "Closed" : pr.draft ? "Draft" : "Open";
+  return (
+    <section className="rounded-xl border border-line-strong">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2 text-[12.5px]">
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+            pr.state === "MERGED" ? "bg-purple-500/15 text-purple-700 dark:text-purple-300" : pr.state === "CLOSED" ? "bg-red-500/12 text-red-700 dark:text-red-300" : "bg-green-500/12 text-green-700 dark:text-green-300",
+          )}
+        >
+          {state}
+        </span>
+        <button onClick={() => requestOpen(pr.url)} className="min-w-0 truncate font-semibold text-ink hover:underline" title={pr.url}>
+          #{pr.number} {pr.title}
+        </button>
+        <span className="flex-1" />
+        {pr.review && (
+          <span className={cn("text-[11.5px]", pr.review === "APPROVED" ? "text-green-600 dark:text-green-400" : pr.review === "CHANGES_REQUESTED" ? "text-red-600 dark:text-red-400" : "text-ink-3")}>
+            {pr.review === "APPROVED" ? "Approved" : pr.review === "CHANGES_REQUESTED" ? "Changes requested" : "Review required"}
+          </span>
+        )}
+        {pr.mergeable === "CONFLICTING" && <span className="text-[11.5px] text-red-600 dark:text-red-400">Conflicts with {pr.base}</span>}
+      </div>
+      {pr.checks.length > 0 && (
+        <ul className="divide-y divide-line text-[12.5px]">
+          {pr.checks.map((c) => (
+            <li key={c.name} className="flex items-center gap-2 px-3 py-1.5">
+              <span className={cn("w-3 text-center font-semibold", CHECK_TONE[c.state])}>{CHECK_MARK[c.state]}</span>
+              <span className="min-w-0 flex-1 truncate text-ink-2">{c.name}</span>
+              {c.url && (
+                <button onClick={() => requestOpen(c.url!)} className="text-[11.5px] text-ink-3 hover:text-ink hover:underline">
+                  Details
+                </button>
+              )}
+              {c.state === "fail" && pr.state === "OPEN" && (
+                <button
+                  disabled={fixing !== null}
+                  onClick={() => void fix(c.name)}
+                  className="rounded-md bg-brand-600 px-2 py-0.5 text-[11.5px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                  title="Send this check's failed log to the agent to fix"
+                >
+                  {fixing === c.name ? "Sending…" : "Fix"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {pr.state === "OPEN" && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-[12.5px]">
+          {threads.length > 0 && (
+            <button onClick={() => void send(reviewCommentsPrompt(pr), "The review comments")} className="rounded-lg border border-line-strong px-2.5 py-1 font-semibold text-ink-2 hover:bg-line hover:text-ink">
+              Send {threads.length === 1 ? "1 review comment" : `${threads.length} review comments`} to the agent
+            </button>
+          )}
+          {failed.length > 1 && (
+            <span className="text-[11.5px] text-ink-3">{failed.length} checks failed</span>
+          )}
+          <button onClick={() => void send(updatePrompt(pr), `Updating from ${pr.base}`)} className="rounded-lg border border-line-strong px-2.5 py-1 font-semibold text-ink-2 hover:bg-line hover:text-ink">
+            Update from {pr.base}
+          </button>
+          <span className="flex-1" />
+          <select value={method} onChange={(e) => setMethod(e.target.value as typeof method)} className="rounded-md border border-line-strong bg-canvas px-1.5 py-1 text-[12px] text-ink-2">
+            <option value="squash">Squash and merge</option>
+            <option value="merge">Merge commit</option>
+            <option value="rebase">Rebase and merge</option>
+          </select>
+          <button
+            onClick={merge}
+            title={block ?? `Merge into ${pr.base}`}
+            className={cn("rounded-lg px-3 py-1 font-semibold text-white", block ? "bg-ink-3 hover:bg-ink-2" : "bg-green-600 hover:bg-green-700")}
+          >
+            Merge
+          </button>
+        </div>
+      )}
+      {pr.state === "OPEN" && block && <p className="border-t border-line px-3 py-1.5 text-[11.5px] text-ink-3">{block}</p>}
+    </section>
   );
 }
