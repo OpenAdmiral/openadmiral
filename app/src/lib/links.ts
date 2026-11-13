@@ -38,6 +38,8 @@ export function findLinks(rows: string[]): FoundLink[] {
         let e = indent;
         while (e < next.length && URL_CHAR.test(next[e])) e++;
         if (e === indent) break;
+        // The next item of a list ("- ", "* ", "1. "), not the rest of the URL.
+        if (/^([-*+]|\d+[.)])\s/.test(next.slice(indent))) break;
         // A continuation is URL-ish all the way to its first space, and the URL so far
         // does not already end like a sentence.
         if (/[.,;:!?]$/.test(url) && !/[?&=/#%-]$/.test(url)) break;

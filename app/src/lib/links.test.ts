@@ -31,4 +31,15 @@ describe("findLinks", () => {
     const links = findLinks(["a https://x.dev/one and claude.ai/artifact/abc123 b"]);
     expect(links.map((l) => l.url)).toEqual(["https://x.dev/one", "https://claude.ai/artifact/abc123"]);
   });
+
+  it("does not take the next list item's dash as part of the URL", () => {
+    const rows = [
+      "  - Ficha: https://localhost:3004/linux-ct/devices/0/linux~6af7",
+      "    35c537b2d964127280d1",
+      "  - Cómo: por el flujo real.",
+      "  1. Then https://x.dev/a",
+      "  2. Next",
+    ];
+    expect(findLinks(rows).map((l) => l.url)).toEqual(["https://localhost:3004/linux-ct/devices/0/linux~6af735c537b2d964127280d1", "https://x.dev/a"]);
+  });
 });
