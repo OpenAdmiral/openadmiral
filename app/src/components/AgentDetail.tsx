@@ -74,7 +74,7 @@ type Props = {
   artifacts: Artifact[];
   artifactFocus?: { key: string; at: number; version?: number };
   turnFocus?: { index: number; at: number };
-  seen: { isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void };
+  seen: { isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void; markAllSeen: (list: Artifact[]) => void };
   inspectorHidden: boolean;
   onToggleInspector: () => void;
   /** The inspector's block layout, kept in ui-state.json. */
@@ -447,7 +447,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
           )}
           {tab === "artifacts" && (
             <div className="min-h-0 flex-1" style={textScale !== 1 ? { zoom: textScale } : undefined}>
-              <ArtifactsPane artifacts={artifacts} focus={artifactFocus?.key || undefined} focusVersion={artifactFocus?.version} focusAt={artifactFocus?.at} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={onError} />
+              <ArtifactsPane artifacts={artifacts} focus={artifactFocus?.key || undefined} focusVersion={artifactFocus?.version} focusAt={artifactFocus?.at} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} markAllSeen={seen.markAllSeen} onError={onError} />
             </div>
           )}
         </div>

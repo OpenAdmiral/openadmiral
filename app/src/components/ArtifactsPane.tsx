@@ -30,7 +30,7 @@ export const KIND_ICON: Record<ArtifactKind, typeof CodeLinearIcon> = {
 
 const newestFirst = (a: Artifact, b: Artifact) => latest(b).createdAt - latest(a).createdAt;
 
-type Shared = { now: number; isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void; onError: (m: string) => void };
+type Shared = { now: number; isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void; markAllSeen: (list: Artifact[]) => void; onError: (m: string) => void };
 
 /** One agent's artifacts: a list, newest first, and the viewer. */
 const NARROW_PX = 700;
@@ -82,16 +82,19 @@ export function ArtifactsPane({ artifacts, focus, focusVersion, focusAt, ...s }:
     <div ref={root} className="flex h-full min-h-0 min-w-0">
       {narrow ? (
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {current && <ArtifactPicker list={list} current={current} isUnseen={s.isUnseen} now={s.now} onPick={setSelected} />}
+          {current && <ArtifactPicker list={list} current={current} isUnseen={s.isUnseen} markAllSeen={s.markAllSeen} now={s.now} onPick={setSelected} />}
           <div className="min-h-0 flex-1">{viewer}</div>
         </div>
       ) : (
         <>
-          <ul className="w-56 shrink-0 space-y-0.5 overflow-y-auto border-r border-line p-2">
-            {list.map((a) => (
-              <Row key={keyOf(a)} a={a} active={current && keyOf(a) === keyOf(current)} unseen={s.isUnseen(a)} now={s.now} onClick={() => setSelected(keyOf(a))} />
-            ))}
-          </ul>
+          <div className="flex w-56 shrink-0 flex-col border-r border-line">
+            <MarkAllRead list={list} isUnseen={s.isUnseen} markAllSeen={s.markAllSeen} className="mx-2 mt-2 self-start" />
+            <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
+              {list.map((a) => (
+                <Row key={keyOf(a)} a={a} active={current && keyOf(a) === keyOf(current)} unseen={s.isUnseen(a)} now={s.now} onClick={() => setSelected(keyOf(a))} />
+              ))}
+            </ul>
+          </div>
           <div className="min-w-0 flex-1">{viewer}</div>
         </>
       )}
@@ -103,7 +106,7 @@ export function ArtifactsPane({ artifacts, focus, focusVersion, focusAt, ...s }:
  * The list folded up, for a narrow pane: the artifact on screen, the one before and after it,
  * and on pressing its title all of them, over the viewer, with their titles whole.
  */
-function ArtifactPicker({ list, current, isUnseen, now, onPick }: { list: Artifact[]; current: Artifact; isUnseen: (a: Artifact) => boolean; now: number; onPick: (key: string) => void }) {
+function ArtifactPicker({ list, current, isUnseen, markAllSeen, now, onPick }: { list: Artifact[]; current: Artifact; isUnseen: (a: Artifact) => boolean; markAllSeen: (list: Artifact[]) => void; now: number; onPick: (key: string) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -159,6 +162,7 @@ function ArtifactPicker({ list, current, isUnseen, now, onPick }: { list: Artifa
             spellCheck={false}
             className="shrink-0 border-b border-line bg-transparent px-3 py-2 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
           />
+          <MarkAllRead list={list} isUnseen={isUnseen} markAllSeen={markAllSeen} className="mx-1.5 mt-1.5 self-start" />
           <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
             {hits.map((a) => (
               <Row
@@ -227,6 +231,7 @@ export function ArtifactsGallery({ artifacts, agents, ...s }: Shared & { artifac
         <WidgetLinearIcon size={20} className="text-brand-600 dark:text-brand-400" />
         <h1 className="text-xl font-semibold tracking-tight text-ink">Artifacts</h1>
         <span className="text-sm text-ink-3 tabular">{artifacts.length}</span>
+        <MarkAllRead list={shown} isUnseen={s.isUnseen} markAllSeen={s.markAllSeen} />
         <span className="flex-1" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles…" className={cn(select, "w-48")} />
         <select value={project} onChange={(e) => setProject(e.target.value)} className={select}>
@@ -286,5 +291,22 @@ export function ArtifactsGallery({ artifacts, agents, ...s }: Shared & { artifac
         )}
       </div>
     </div>
+  );
+}
+
+/** "Mark all as read" for the artifacts in `list` that are new; nothing when none is. */
+function MarkAllRead({ list, isUnseen, markAllSeen, className }: { list: Artifact[]; isUnseen: (a: Artifact) => boolean; markAllSeen: (list: Artifact[]) => void; className?: string }) {
+  const n = list.filter(isUnseen).length;
+  if (!n) return null;
+  return (
+    <button
+      onClick={() => markAllSeen(list)}
+      title={`Mark ${n} new artifact${n === 1 ? "" : "s"} as read`}
+      className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-ink-2 transition-colors hover:bg-line hover:text-ink", className)}
+    >
+      <span className="size-1.5 rounded-full bg-brand-500" />
+      Mark all as read
+      <span className="text-ink-3 tabular">{n}</span>
+    </button>
   );
 }

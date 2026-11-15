@@ -63,6 +63,17 @@ export function useSeen(artifacts: Artifact[], loaded: boolean) {
     [seen],
   );
 
+  /** Every artifact in `list` as seen, at its newest version. */
+  const markAllSeen = useCallback(
+    (list: Artifact[]) => {
+      const next = { ...(seen ?? {}) };
+      for (const a of list) next[keyOf(a)] = Math.max(next[keyOf(a)] ?? 0, latest(a).n);
+      persist(next);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [seen],
+  );
+
   const unseen = useMemo(() => {
     const out: Record<string, number> = {};
     if (!seen) return out;
@@ -70,5 +81,5 @@ export function useSeen(artifacts: Artifact[], loaded: boolean) {
     return out;
   }, [artifacts, seen]);
 
-  return { unseen, markSeen, isUnseen: (a: Artifact) => !!seen && latest(a).n > (seen[keyOf(a)] ?? 0) };
+  return { unseen, markSeen, markAllSeen, isUnseen: (a: Artifact) => !!seen && latest(a).n > (seen[keyOf(a)] ?? 0) };
 }

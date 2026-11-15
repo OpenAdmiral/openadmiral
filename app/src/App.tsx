@@ -687,7 +687,7 @@ export default function App() {
             transition={{ duration: 0.14 }}
           >
             {view?.kind === "artifacts" ? (
-              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={(m) => life.notify(m, "error")} />
+              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} markAllSeen={seen.markAllSeen} onError={(m) => life.notify(m, "error")} />
             ) : view?.kind === "costs" ? (
               <CostsView
                 costs={costs}
