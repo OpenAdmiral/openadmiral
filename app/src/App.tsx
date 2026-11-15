@@ -195,7 +195,6 @@ export default function App() {
   }, []);
   // A turn to show in the Conversation tab (the preview's OPENADMIRAL_TAB=conversation:<turn>).
   const [turnFocus, setTurnFocus] = useState<{ sessionId: string; index: number; at: number } | null>(null);
-  const openClaude = (href: string) => invoke("browser_open", { url: href }).catch((e) => life.notify(String(e), "error"));
 
   // New artifacts or versions: a toast for the agent on screen; the sidebar badge covers the rest.
   const versionsSeen = useRef<Map<string, number> | null>(null);
@@ -595,7 +594,6 @@ export default function App() {
                 artifactFocus={artifactFocus?.sessionId === a.id ? artifactFocus : undefined}
                 turnFocus={turnFocus?.sessionId === a.id ? turnFocus : undefined}
                 seen={seen}
-                onClaudeLink={openClaude}
                 renaming={ui.leftCollapsed && rename.editing === a.id ? { save: rename.commit, cancel: rename.cancel } : undefined}
                 pluginBehind={behindIds.includes(a.id) ? { reload: () => void reloadPlugins([a.id]) } : undefined}
                 pluginInstalled={pluginInstalled}
@@ -689,7 +687,7 @@ export default function App() {
             transition={{ duration: 0.14 }}
           >
             {view?.kind === "artifacts" ? (
-              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={(m) => life.notify(m, "error")} onClaudeLink={openClaude} />
+              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={(m) => life.notify(m, "error")} />
             ) : view?.kind === "costs" ? (
               <CostsView
                 costs={costs}

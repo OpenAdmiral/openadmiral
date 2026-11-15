@@ -73,7 +73,7 @@ export function FloatingView({ view }: { view: FloatableView }) {
           </div>
           <div className="relative min-h-0 flex-1">
             {view === "artifacts" ? (
-              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={onError} onClaudeLink={(href) => invoke("browser_open", { url: href }).catch((e) => onError(String(e)))} />
+              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={onError} />
             ) : view === "costs" ? (
               <Costs agents={agents} rateLimits={rateLimits} now={now} />
             ) : view === "agents" ? (

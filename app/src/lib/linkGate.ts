@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 /**
@@ -38,10 +37,9 @@ export function trustHost(host: string) {
 /** A site and its subdomains: trusting example.com covers docs.example.com. */
 export const isTrusted = (host: string, hosts = trustedHosts()) => hosts.some((h) => host === h || host.endsWith(`.${h}`));
 
-/** Opens it without asking: claude.ai pages in the app's own window, the rest in the browser. */
+/** Opens it in the default browser without asking. */
 export function openNow(url: string) {
-  if (/^https:\/\/claude\.ai\//.test(url)) void invoke("browser_open", { url }).catch(() => openUrl(url));
-  else if (/^https?:\/\//.test(url)) void openUrl(url).catch(() => {});
+  if (/^https?:\/\//.test(url)) void openUrl(url).catch(() => {});
 }
 
 /** Opens a link, asking first unless its site is trusted. */

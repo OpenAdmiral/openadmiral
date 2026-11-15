@@ -1,10 +1,9 @@
 //! Artifacts the agents show the user (`~/.claude/openadmiral/artifacts/<session>/<id>/`,
-//! written by the mod's `show` tool), and the in-app browser for claude.ai links.
+//! written by the mod's `show` tool).
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn root() -> PathBuf {
     crate::admiral_dir().join("artifacts")
@@ -101,28 +100,4 @@ fn copy(p: &Path) -> std::io::Result<std::process::ExitStatus> {
             crate::clipboard_text(&text).map(|_| std::process::ExitStatus::default())
         }
     }
-}
-
-/// claude.ai pages (artifacts, docs) in a window of their own: top-level
-/// navigation, the app's persistent web data (one sign-in), and no access to
-/// the app — capabilities name only the main window.
-#[tauri::command]
-pub fn browser_open(app: AppHandle, url: String) -> Result<(), String> {
-    let parsed: tauri::Url = url.parse().map_err(|_| "not a URL")?;
-    if parsed.scheme() != "https" {
-        return Err("only https links".into());
-    }
-    if let Some(w) = app.get_webview_window("browser") {
-        w.navigate(parsed).map_err(|e| e.to_string())?;
-        let _ = w.show();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    WebviewWindowBuilder::new(&app, "browser", WebviewUrl::External(parsed))
-        .title("OpenAdmiral · claude.ai")
-        .inner_size(1180.0, 820.0)
-        .min_inner_size(640.0, 480.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }

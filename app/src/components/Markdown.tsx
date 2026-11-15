@@ -5,9 +5,6 @@ import remarkGfm from "remark-gfm";
 import { requestOpen } from "@/lib/linkGate";
 import { cn } from "@/lib/utils";
 
-/** claude.ai pages (artifacts, docs) open inside OpenAdmiral; anything else in the default browser. */
-export const isClaudeLink = (href: string) => /^https:\/\/claude\.ai\//.test(href);
-
 export function openLink(href: string) {
   // Asks first for a site not trusted yet (lib/linkGate.ts).
   if (/^https?:\/\//.test(href)) requestOpen(href);
@@ -56,7 +53,7 @@ export function Mermaid({ code, className }: { code: string; className?: string 
 }
 
 /** Model-written markdown: GFM, highlighted code, mermaid fences, safe links. */
-export function Markdown({ children, className, onClaudeLink }: { children: string; className?: string; onClaudeLink?: (href: string) => void }) {
+export function Markdown({ children, className }: { children: string; className?: string }) {
   return (
     <div className={cn("admiral-md", className)}>
       <ReactMarkdown
@@ -74,14 +71,6 @@ export function Markdown({ children, className, onClaudeLink }: { children: stri
               >
                 {children}
               </a>
-              {isClaudeLink(href) && (
-                <button
-                  onClick={() => (onClaudeLink ? onClaudeLink(href) : openLink(href))}
-                  className="ml-1 inline-flex h-4 items-center rounded bg-brand-500/12 px-1 align-middle text-[10px] font-semibold text-brand-700 no-underline hover:bg-brand-500/20 dark:text-brand-300"
-                >
-                  Open in OpenAdmiral
-                </button>
-              )}
             </>
           ),
           code: ({ className: cls, children, ...rest }) => {

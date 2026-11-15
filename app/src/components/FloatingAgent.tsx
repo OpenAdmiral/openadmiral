@@ -102,7 +102,6 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
             artifacts={artifacts.filter((x) => x.sessionId === agent.id)}
             artifactFocus={artifactFocus}
             seen={seen}
-            onClaudeLink={(href) => invoke("browser_open", { url: href }).catch((e) => life.notify(String(e), "error"))}
             pluginInstalled={pluginInstalled}
             pane={{ active: true }}
             dense={!!ui.densePanes}

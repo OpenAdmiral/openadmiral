@@ -1542,7 +1542,6 @@ pub fn run() {
             scheduler::queue_move,
             artifacts::artifact_text,
             artifacts::artifact_action,
-            artifacts::browser_open,
             handoff::handoff_start,
             handoff::handoff_cancel,
             handoff::handoff_list,

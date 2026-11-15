@@ -23,11 +23,10 @@ type Props = {
   /** The turn being read (scroll-spy), for the index in the right column. */
   onActive: (index: number | null) => void;
   onReply?: () => void;
-  onClaudeLink: (href: string) => void;
 };
 
 /** The whole transcript at reading width, one block per turn, virtualized. */
-export function ConversationView({ transcript, running, now, jump, onActive, onReply, onClaudeLink }: Props) {
+export function ConversationView({ transcript, running, now, jump, onActive, onReply }: Props) {
   const { turns, loading, found } = transcript;
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -140,7 +139,7 @@ export function ConversationView({ transcript, running, now, jump, onActive, onR
               const t = turns[v.index];
               return (
                 <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className="absolute top-0 left-0 w-full" style={{ transform: `translateY(${v.start}px)` }}>
-                  <TurnBlock turn={t} now={now} active={active === t.index} flash={flash === t.index} live={running && t.index === last} onClaudeLink={onClaudeLink} />
+                  <TurnBlock turn={t} now={now} active={active === t.index} flash={flash === t.index} live={running && t.index === last} />
                 </div>
               );
             })}
@@ -190,7 +189,7 @@ export function ConversationView({ transcript, running, now, jump, onActive, onR
   );
 }
 
-function TurnBlock({ turn: t, now, active, flash, live, onClaudeLink }: { turn: Turn; now: number; active: boolean; flash: boolean; live: boolean; onClaudeLink: (href: string) => void }) {
+function TurnBlock({ turn: t, now, active, flash, live }: { turn: Turn; now: number; active: boolean; flash: boolean; live: boolean }) {
   const [more, setMore] = useState(false);
   const reply = more || t.reply.length <= REPLY_PREVIEW ? t.reply : `${t.reply.slice(0, REPLY_PREVIEW).trimEnd()}…`;
   const at = t.at ? Date.parse(t.at) : undefined;
@@ -224,7 +223,7 @@ function TurnBlock({ turn: t, now, active, flash, live, onClaudeLink }: { turn: 
         {t.tools.length > 0 && <Tools tools={t.tools} />}
         {t.reply ? (
           <div className="text-sm leading-relaxed text-ink-2">
-            <Markdown className="admiral-doc" onClaudeLink={onClaudeLink}>{reply}</Markdown>
+            <Markdown className="admiral-doc">{reply}</Markdown>
             {t.reply.length > REPLY_PREVIEW && (
               <button onClick={() => setMore(!more)} className="mt-2 text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400">
                 {more ? "Show less" : "Show the whole reply"}

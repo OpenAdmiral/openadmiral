@@ -75,7 +75,6 @@ type Props = {
   artifactFocus?: { key: string; at: number; version?: number };
   turnFocus?: { index: number; at: number };
   seen: { isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void };
-  onClaudeLink: (href: string) => void;
   inspectorHidden: boolean;
   onToggleInspector: () => void;
   /** The inspector's block layout, kept in ui-state.json. */
@@ -120,7 +119,7 @@ type Props = {
 /** Focus requests already acted on, by agent; outlives the view, which remounts per agent. */
 const HANDLED_FOCUS = new Set<string>();
 
-export function AgentDetail({ agent, now, handoff, request, actions, closing, preview, previewAttach, probe, agents, queue, onError, onNotice, onConfirm, artifacts, artifactFocus, turnFocus, seen, onClaudeLink, inspectorHidden, onToggleInspector, layout, renaming, pluginBehind, pluginInstalled = true, pane, part = "all", viewMenu, viewMenuInPane, textScale = 1, dense: denseOption, floatAction, floating, inset, restarting }: Props) {
+export function AgentDetail({ agent, now, handoff, request, actions, closing, preview, previewAttach, probe, agents, queue, onError, onNotice, onConfirm, artifacts, artifactFocus, turnFocus, seen, inspectorHidden, onToggleInspector, layout, renaming, pluginBehind, pluginInstalled = true, pane, part = "all", viewMenu, viewMenuInPane, textScale = 1, dense: denseOption, floatAction, floating, inset, restarting }: Props) {
   const active = pane?.active ?? true;
   const s = agent.session;
   const transcript = useTranscript(agent.id, agent.cwd);
@@ -433,7 +432,6 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
                       }
                     : undefined
                 }
-                onClaudeLink={onClaudeLink}
               />
             </div>
           )}
@@ -449,7 +447,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
           )}
           {tab === "artifacts" && (
             <div className="min-h-0 flex-1" style={textScale !== 1 ? { zoom: textScale } : undefined}>
-              <ArtifactsPane artifacts={artifacts} focus={artifactFocus?.key || undefined} focusVersion={artifactFocus?.version} focusAt={artifactFocus?.at} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={onError} onClaudeLink={onClaudeLink} />
+              <ArtifactsPane artifacts={artifacts} focus={artifactFocus?.key || undefined} focusVersion={artifactFocus?.version} focusAt={artifactFocus?.at} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} onError={onError} />
             </div>
           )}
         </div>

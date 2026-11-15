@@ -30,7 +30,6 @@ export function ArtifactViewer({
   now,
   onDeleted,
   onError,
-  onClaudeLink,
   hideTitle,
 }: {
   /** Something above it already says which artifact this is. */
@@ -42,7 +41,6 @@ export function ArtifactViewer({
   now: number;
   onDeleted?: () => void;
   onError: (m: string) => void;
-  onClaudeLink?: (href: string) => void;
 }) {
   const versions = useMemo(() => [...a.versions].sort((x, y) => x.n - y.n), [a.versions]);
   const wanted = () => (version && a.versions.some((x) => x.n === version) ? version : latest(a).n);
@@ -109,7 +107,7 @@ export function ArtifactViewer({
         ) : a.kind === "pdf" ? (
           <iframe title={a.title} src={fileUrl(a, v)} className="h-full w-full border-0 bg-white" />
         ) : (
-          <TextKinds a={a} v={v} onClaudeLink={onClaudeLink} />
+          <TextKinds a={a} v={v} />
         )}
       </div>
     </div>
@@ -142,7 +140,7 @@ function ImageView({ a, v, label }: { a: Artifact; v: ArtifactVersion; label?: s
   );
 }
 
-function TextKinds({ a, v, onClaudeLink }: { a: Artifact; v: ArtifactVersion; onClaudeLink?: (href: string) => void }) {
+function TextKinds({ a, v }: { a: Artifact; v: ArtifactVersion }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -165,7 +163,7 @@ function TextKinds({ a, v, onClaudeLink }: { a: Artifact; v: ArtifactVersion; on
     case "markdown":
       return (
         <div className="h-full overflow-y-auto px-8 py-6">
-          <Markdown className="admiral-doc mx-auto max-w-3xl text-sm leading-relaxed text-ink-2 selectable" onClaudeLink={onClaudeLink}>
+          <Markdown className="admiral-doc mx-auto max-w-3xl text-sm leading-relaxed text-ink-2 selectable">
             {text}
           </Markdown>
         </div>

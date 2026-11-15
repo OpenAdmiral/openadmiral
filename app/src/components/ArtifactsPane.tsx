@@ -30,7 +30,7 @@ export const KIND_ICON: Record<ArtifactKind, typeof CodeLinearIcon> = {
 
 const newestFirst = (a: Artifact, b: Artifact) => latest(b).createdAt - latest(a).createdAt;
 
-type Shared = { now: number; isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void; onError: (m: string) => void; onClaudeLink: (href: string) => void };
+type Shared = { now: number; isUnseen: (a: Artifact) => boolean; markSeen: (a: Artifact) => void; onError: (m: string) => void };
 
 /** One agent's artifacts: a list, newest first, and the viewer. */
 const NARROW_PX = 700;
@@ -75,7 +75,6 @@ export function ArtifactsPane({ artifacts, focus, focusVersion, focusAt, ...s }:
       versionAt={focus === keyOf(current) ? focusAt : undefined}
       now={s.now}
       onError={s.onError}
-      onClaudeLink={s.onClaudeLink}
       hideTitle={narrow}
     />
   );
@@ -282,7 +281,7 @@ export function ArtifactsGallery({ artifacts, agents, ...s }: Shared & { artifac
         </div>
         {current && (
           <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-line bg-canvas shadow-sm">
-            <ArtifactViewer key={keyOf(current)} artifact={current} now={s.now} onDeleted={() => setOpen(null)} onError={s.onError} onClaudeLink={s.onClaudeLink} />
+            <ArtifactViewer key={keyOf(current)} artifact={current} now={s.now} onDeleted={() => setOpen(null)} onError={s.onError} />
           </div>
         )}
       </div>

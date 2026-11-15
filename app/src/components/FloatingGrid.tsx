@@ -168,7 +168,6 @@ export function FloatingGrid({ id }: { id: string }) {
                       artifacts={artifacts.filter((x) => x.sessionId === a.id)}
                       artifactFocus={artifactFocus?.sessionId === a.id ? artifactFocus : undefined}
                       seen={seen}
-                      onClaudeLink={(href) => invoke("browser_open", { url: href }).catch((e) => life.notify(String(e), "error"))}
                       pluginInstalled={pluginInstalled}
                       pane={{ active, onClose: () => update((g) => ({ ...g, panes: g.panes.map((p, j) => (j === i ? null : p)) })) }}
                       part="main"
