@@ -245,11 +245,20 @@ const escapeHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 /** The external-link mark (Solar's "square share line"). */
 const MARK = ` fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3h8v8"/><path d="M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>`;
 
+/**
+ * Each terminal's own font list: a family no Mac has, unique per terminal, just before the
+ * generic one. It draws nothing, but xterm's GPU addon shares one glyph atlas between
+ * terminals with equal settings, and a shared atlas went bad mid-session (one pane's text
+ * turned to scattered wrong glyphs). With its own name each terminal keeps its own atlas.
+ */
+let atlasSeq = 0;
+const fontFor = () => `"JetBrains Mono Variable", "SF Mono", Menlo, "OpenAdmiral Atlas ${++atlasSeq}", monospace`;
+
 function create(key: string): Live {
   const el = document.createElement("div");
   el.style.height = "100%";
   const term = new XTerm({
-    fontFamily: '"JetBrains Mono Variable", "SF Mono", Menlo, monospace',
+    fontFamily: fontFor(),
     fontSize,
     lineHeight: 1.25,
     cursorBlink: true,
