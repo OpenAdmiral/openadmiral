@@ -49,7 +49,8 @@ type Props = {
   rateLimits: NonNullable<AdmiralSession["rateLimits"]>;
   view: View | null;
   todayCost?: number;
-  onSelect: (v: View) => void;
+  /** `how`: ⇧-click opens the agent in a window of its own, ⌥-click asks which pane it goes to. */
+  onSelect: (v: View, how?: OpenHow) => void;
   /** A new agent; with a folder, the sheet opens on it. */
   onNew: (cwd?: string) => void;
   /** A folder on its own or a project (`space:<id>`), moved onto another's place at the top level. */
@@ -278,7 +279,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
             request={a.cli ? requests[a.id] : undefined}
             selected={view?.kind === "agent" && view.id === a.id}
             still={still}
-            onSelect={() => onSelect({ kind: "agent", id: a.id })}
+            onSelect={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
             onMenu={(e) => agentMenu(e, a, g)}
             editor={renaming?.id === a.id ? <NameEditor value={a.name} onSave={(name) => renaming.save(a, name)} onCancel={renaming.cancel} className="text-sm" /> : undefined}
           />
@@ -389,7 +390,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
                     queued={pending(queues[a.id]).length}
                     request={a.cli ? requests[a.id] : undefined}
                     selected={view?.kind === "agent" && view.id === a.id}
-                    onSelect={() => onSelect({ kind: "agent", id: a.id })}
+                    onSelect={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
                     recent={{ at: lastActivity(a), now: sort!.now }}
                   />
                 )}
@@ -1129,7 +1130,7 @@ function SpaceSuggestion({ name, labels, onCreate, onDismiss }: { name: string; 
   );
 }
 
-function SortableAgent({ id, agent, n, queued, request, selected, still, onSelect, onMenu, editor }: { id: string; agent: Agent; n: number; queued: number; request?: AdmiralRequest; selected: boolean; still?: boolean; onSelect: () => void; onMenu: (e: React.MouseEvent) => void; editor?: React.ReactNode }) {
+function SortableAgent({ id, agent, n, queued, request, selected, still, onSelect, onMenu, editor }: { id: string; agent: Agent; n: number; queued: number; request?: AdmiralRequest; selected: boolean; still?: boolean; onSelect: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; editor?: React.ReactNode }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id });
   // Selected from the keyboard (⌥↑/⌥↓, ⌘1–9): bring the row into view.
   const row = useRef<HTMLDivElement | null>(null);
@@ -1172,7 +1173,7 @@ function AgentRow({
   queued?: number;
   request?: AdmiralRequest;
   selected?: boolean;
-  onSelect?: () => void;
+  onSelect?: (e?: React.MouseEvent) => void;
   handle?: HTMLAttributes<HTMLButtonElement>;
   lifted?: boolean;
   /** In the Recent list: show how long ago it was active, and its project. */
@@ -1252,3 +1253,7 @@ function AgentRow({
     </button>
   );
 }
+
+/** How a click opens an agent: ⇧ in a window of its own, ⌥ in a pane you pick; plain is the usual. */
+export type OpenHow = "window" | "place";
+export const openHow = (e?: { shiftKey: boolean; altKey: boolean }): OpenHow | undefined => (e?.shiftKey ? "window" : e?.altKey ? "place" : undefined);

@@ -224,14 +224,18 @@ pub fn float_recall(app: AppHandle, session_id: String) -> Result<(), String> {
 /// An agent's own window takes a grid layout: it becomes a grid window in place, its
 /// agent in the first pane. Answers the grid's id.
 #[tauri::command]
-pub fn float_to_grid(app: AppHandle, window: Window, layout: String) -> Result<String, String> {
+pub fn float_to_grid(app: AppHandle, window: Window, layout: String, add: Option<String>) -> Result<String, String> {
     let label = window.label().to_string();
     let session = with(|m| m.get(&label).cloned()).ok_or("Not an agent's window.")?;
     let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let id = format!("grid-{n:x}");
-    grid_state_save(app.clone(), id.clone(), serde_json::json!({ "layout": layout, "panes": [session.clone()], "active": 0 }));
+    // `add`: a second agent (⌘K in this window), in the next pane, the one you work in.
+    let mut sessions = vec![session.clone()];
+    sessions.extend(add.filter(|a| *a != session));
+    let active = sessions.len() - 1;
+    grid_state_save(app.clone(), id.clone(), serde_json::json!({ "layout": layout, "panes": sessions, "active": active, "pinned": [true] }));
     with(|m| m.insert(label.clone(), id.clone()));
-    with_grids(|g| g.insert(label, vec![session]));
+    with_grids(|g| g.insert(label, sessions));
     tell(&app);
     crate::windows::changed(&app);
     Ok(id)

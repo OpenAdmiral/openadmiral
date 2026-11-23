@@ -48,9 +48,10 @@ import { recentOrder, useSortMode } from "@/lib/recent";
 import { UnderwayPill } from "@/components/UnderwayPill";
 import { PluginSetup } from "@/components/PluginSetup";
 import { isFloatableView, VIEW_TITLE, viewFloatId, type FloatableView } from "@/components/FloatingView";
-import { PanePicker, SplitPanes, ViewMenu } from "@/components/Split";
+import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "@/components/Split";
+import type { OpenHow } from "@/components/Sidebar";
 import { setTerminalAway, setTerminalScale } from "@/components/Terminal";
-import { prune, relayout, show, SINGLE, type SplitLayout } from "@/lib/split";
+import { clearPane, isPinned, pin, place, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
 
 export default function App() {
   const { agents: rawAgents, rateLimits, now, cliReady, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral();
@@ -143,10 +144,17 @@ export default function App() {
     setView({ kind: "agent", id: sessionId });
     setArtifactFocus({ sessionId, key: `${sessionId}/${artifactId}`, at: Date.now() });
   };
-  /** Picking an agent that lives in a floating window brings that window forward instead. */
-  const selectView = (v: View | null) => {
-    if (v?.kind === "agent" && floats.includes(v.id)) {
+  /**
+   * Picking an agent that lives in a floating window brings that window forward instead.
+   * `how`: "window" opens it in a window of its own, "place" asks which pane it goes to.
+   */
+  const selectView = (v: View | null, how?: OpenHow) => {
+    if (v?.kind === "agent" && (floats.includes(v.id) || how === "window")) {
       void invoke("float_open", { sessionId: v.id, title: agents.find((a) => a.id === v.id)?.name ?? "" });
+      return;
+    }
+    if (v?.kind === "agent" && how === "place" && (ui.split ?? SINGLE).layout !== "1" && !(ui.split ?? SINGLE).panes.includes(v.id)) {
+      setPlacing(v.id);
       return;
     }
     setView(v);
@@ -341,10 +349,12 @@ export default function App() {
       if (d.view?.startsWith("floatwin:")) void invoke("float_open", { sessionId: d.view.slice(9), title: "Preview" }).catch((e) => invoke("frontend_log", { level: "float", message: String(e) }));
       // OPENADMIRAL_VIEW=restart:<id> (preview): restarts that session for real; a throwaway's only.
       if (d.view?.startsWith("restart:")) void invoke("agent_restart", { sessionId: d.view.slice(8) });
+      // OPENADMIRAL_VIEW=split:<layout>[:dense][:peek] (preview): with "peek", every pane kept and the next agent opened beside them.
       if (d.view?.startsWith("split:")) {
-        const [, layout, dense] = d.view.split(":");
+        const [, layout, dense, peekDemo] = d.view.split(":");
         setDemoLayout(layout as SplitLayout);
         if (dense) ui.toggleDensePanes();
+        if (peekDemo) setDemoPeek(true);
       }
       if (d.sort === "recent" || d.sort === "order") setSortMode(d.sort);
       if (d.rail) ui.toggleLeft();
@@ -427,10 +437,42 @@ export default function App() {
   // pane that has it), so the sidebar and the inspector always follow the active pane.
   const split = ui.split ?? SINGLE;
   const viewAgent = view?.kind === "agent" ? view.id : null;
+  // An agent opened while every pane is kept: beside the grid, not in it (Split.tsx PeekPanel).
+  const [peek, setPeek] = useState<string | null>(null);
+  // An agent waiting for the pane it goes to (⌥-click, "Put in grid…").
+  const [placing, setPlacing] = useState<string | null>(null);
   useEffect(() => {
-    if (viewAgent) ui.setSplit((s) => show(s ?? SINGLE, viewAgent));
+    if (!viewAgent) return;
+    const next = place(split, viewAgent);
+    if (next) {
+      if (next !== split) ui.setSplit(() => next);
+      if (peek === viewAgent) setPeek(null);
+      return;
+    }
+    // Every pane is kept: it opens beside them, and the active pane stays what the rest follows.
+    setPeek(viewAgent);
+    const back = split.panes[split.active];
+    if (back) setView({ kind: "agent", id: back });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewAgent]);
+  // One pane again, or the agent is gone: nothing to peek at.
+  useEffect(() => {
+    if (peek && (split.layout === "1" || !agents.some((a) => a.id === peek) || split.panes.includes(peek))) setPeek(null);
+  }, [peek, split, agents]);
+  const placeAt = useCallback(
+    (i: number) => {
+      const id = placing;
+      if (!id) return;
+      setPlacing(null);
+      if (peek === id) setPeek(null);
+      ui.setSplit((s) => putAt(s ?? SINGLE, i, id));
+      setView({ kind: "agent", id });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [placing, peek],
+  );
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  usePlaceKeys(!!placing && split.layout !== "1", split.panes.length, placeAt, cancelPlacing);
   useEffect(() => {
     if (!cliReady || agents.length === 0) return;
     const alive = new Set(agents.map((a) => a.id));
@@ -445,6 +487,15 @@ export default function App() {
     ui.setSplit((s) => relayout({ ...(s ?? SINGLE), panes: (s ?? SINGLE).panes.map((p, i) => (i === (s ?? SINGLE).active && viewAgent ? viewAgent : p)) }, layout, candidates));
   };
   const [demoLayout, setDemoLayout] = useState<SplitLayout | null>(null);
+  const [demoPeek, setDemoPeek] = useState(false);
+  useEffect(() => {
+    if (!demoPeek || demoLayout || split.layout === "1") return;
+    setDemoPeek(false);
+    ui.setSplit((s) => ({ ...(s ?? SINGLE), pinned: (s ?? SINGLE).panes.map((p) => !!p) }));
+    const next = shown.find((a) => !split.panes.includes(a.id));
+    if (next) setTimeout(() => setView({ kind: "agent", id: next.id }), 100);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoPeek, demoLayout, split.layout]);
   useEffect(() => {
     if (!demoLayout || !viewAgent || shown.length < 4) return;
     setDemoLayout(null);
@@ -555,6 +606,7 @@ export default function App() {
   }, [shown, view, agents, life.actions, ui, seen.unseen, split]);
 
   const selected = view?.kind === "agent" ? agents.find((a) => a.id === view.id) : undefined;
+  const peekAgent = peek ? agents.find((a) => a.id === peek) : undefined;
   const viewMenu = (
     <ViewMenu
       layout={split.layout}
@@ -571,7 +623,7 @@ export default function App() {
     />
   );
   /** An agent's view: on its own, as one pane of the split, or just its inspector beside them. */
-  const detail = (a: Agent, extra: { key?: string; part?: "all" | "main" | "inspector"; pane?: { active: boolean; onClose?: () => void }; dense?: boolean }) => (
+  const detail = (a: Agent, extra: { key?: string; part?: "all" | "main" | "inspector"; pane?: { active: boolean; onClose?: () => void; pin?: { pinned: boolean; toggle: () => void } }; dense?: boolean }) => (
     <AgentDetail
                 agent={a}
                 now={now}
@@ -723,7 +775,8 @@ export default function App() {
                   </Tip>
                 </div>
                 <div className="flex min-h-0 flex-1">
-                <div className="min-w-0 flex-1 px-1.5 pb-1.5">
+                <div className="relative min-w-0 flex-1 px-1.5 pb-1.5">
+                  {placing && <PlaceBanner name={agents.find((a) => a.id === placing)?.name ?? "it"} onCancel={cancelPlacing} />}
                   <SplitPanes
                     layout={split.layout}
                     ratios={split.ratios}
@@ -733,29 +786,53 @@ export default function App() {
                       const isActive = i === split.active;
                       if (!a)
                         return (
+                          <PaneSlot index={i} placing={!!placing} onPlace={() => placeAt(i)}>
                           <PanePicker
                             agents={shown.filter((x) => !split.panes.includes(x.id))}
                             active={isActive}
                             onFocus={() => ui.setSplit((s) => ({ ...(s ?? SINGLE), active: i }))}
                             onPick={(id) => {
-                              ui.setSplit((s) => ({ ...(s ?? SINGLE), panes: (s ?? SINGLE).panes.map((p, j) => (j === i ? id : p)), active: i }));
+                              ui.setSplit((s) => putAt(s ?? SINGLE, i, id));
                               setView({ kind: "agent", id });
                             }}
                           />
+                          </PaneSlot>
                         );
                       return (
                         // A click anywhere in a pane makes it the active one.
+                        <PaneSlot index={i} placing={!!placing} onPlace={() => placeAt(i)} onKeep={() => !isPinned(split, i) && ui.setSplit((s) => pin(s ?? SINGLE, i))}>
                         <div className="h-full" onPointerDownCapture={() => !isActive && setView({ kind: "agent", id: a.id })}>
                           {detail(a, {
                             key: a.id,
                             part: "main",
                             dense: !!ui.densePanes,
-                            pane: { active: isActive, onClose: () => ui.setSplit((s) => ({ ...(s ?? SINGLE), panes: (s ?? SINGLE).panes.map((p, j) => (j === i ? null : p)) })) },
+                            pane: {
+                              active: isActive,
+                              onClose: () => ui.setSplit((s) => clearPane(s ?? SINGLE, i)),
+                              pin: { pinned: isPinned(split, i), toggle: () => ui.setSplit((s) => pin(s ?? SINGLE, i, !isPinned(s ?? SINGLE, i))) },
+                            },
                           })}
                         </div>
+                        </PaneSlot>
                       );
                     }}
                   />
+                  <AnimatePresence>
+                    {peekAgent && !placing && (
+                      <PeekPanel
+                        key={peekAgent.id}
+                        agent={peekAgent}
+                        onPlace={() => setPlacing(peekAgent.id)}
+                        onWindow={() => {
+                          setPeek(null);
+                          void invoke("float_open", { sessionId: peekAgent.id, title: peekAgent.name });
+                        }}
+                        onClose={() => setPeek(null)}
+                      >
+                        {detail(peekAgent, { key: `peek:${peekAgent.id}`, part: "main", pane: { active: true } })}
+                      </PeekPanel>
+                    )}
+                  </AnimatePresence>
                 </div>
                 {detail(selected, { key: `inspector:${selected.id}`, part: "inspector", pane: { active: false } })}
                 </div>

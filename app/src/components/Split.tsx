@@ -336,3 +336,94 @@ export function PanePicker({ agents, active, onPick, onFocus, sidebar = true }: 
     </div>
   );
 }
+
+/**
+ * A pane's frame: typing in it keeps it (it is no longer the preview a click replaces), and
+ * while an agent is being placed (⌥-click, "Put in grid") it shows its number to pick it.
+ */
+export function PaneSlot({ index, placing, onPlace, onKeep, children }: { index: number; placing: boolean; onPlace: () => void; onKeep?: () => void; children: ReactNode }) {
+  return (
+    <div className="relative h-full" onKeyDownCapture={(e) => !e.metaKey && !e.ctrlKey && e.key.length === 1 && onKeep?.()}>
+      {children}
+      {placing && (
+        <button
+          onClick={onPlace}
+          className="absolute inset-0 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-brand-500 bg-brand-500/15 backdrop-blur-[1px] transition-colors hover:bg-brand-500/25"
+        >
+          <span className="flex size-14 items-center justify-center rounded-2xl bg-brand-600 text-2xl font-semibold text-white shadow-lg">{index + 1}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** While placing: digits pick a pane, Escape gives up. */
+export function usePlaceKeys(placing: boolean, panes: number, onPick: (i: number) => void, onCancel: () => void) {
+  useEffect(() => {
+    if (!placing) return;
+    const onKey = (e: KeyboardEvent) => {
+      const n = Number(e.key);
+      if (e.key === "Escape") onCancel();
+      else if (n >= 1 && n <= panes) onPick(n - 1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [placing, panes, onPick, onCancel]);
+}
+
+/** The banner over the grid while an agent is being placed. */
+export function PlaceBanner({ name, onCancel }: { name: string; onCancel: () => void }) {
+  return (
+    <div className="pointer-events-auto absolute top-2 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-line-strong bg-canvas px-3.5 py-2 text-sm shadow-xl">
+      <span className="text-ink-2">
+        Where should <span className="font-semibold text-ink">{name}</span> go? Click a pane or press its number.
+      </span>
+      <button onClick={onCancel} className="rounded-md px-2 py-0.5 text-xs text-ink-3 hover:bg-line hover:text-ink">
+        Cancel <Kbd>esc</Kbd>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * An agent opened while every pane is kept: beside the grid, over it, without taking a pane.
+ * From here it can go into the grid (a pane you pick) or a window of its own.
+ */
+export function PeekPanel({ agent, onPlace, onWindow, onClose, children }: { agent: Agent; onPlace: () => void; onWindow: () => void; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // Escape in its terminal belongs to Claude Code.
+      if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: 24 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 24 }}
+      transition={{ type: "spring", stiffness: 420, damping: 36 }}
+      className="absolute inset-y-1.5 right-1.5 z-40 flex w-[min(720px,62%)] min-w-[360px] flex-col overflow-hidden rounded-2xl border border-line-strong bg-panel shadow-2xl"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-line bg-canvas/60 px-3 py-1.5 text-xs">
+        <span className="min-w-0 flex-1 truncate text-ink-3" title="Every pane is kept (typed in or pinned), so it opened here instead of replacing one.">Every pane is kept, so it opened here.</span>
+        <button onClick={onPlace} className="shrink-0 rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-2 hover:bg-line hover:text-ink">
+          Put in grid…
+        </button>
+        <button onClick={onWindow} className="shrink-0 rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-2 hover:bg-line hover:text-ink">
+          Open in window
+        </button>
+        <button onClick={onClose} aria-label={`Close ${agent.name}`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 whitespace-nowrap text-ink-3 hover:bg-line hover:text-ink">
+          Close <Kbd>esc</Kbd>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">{children}</div>
+    </motion.div>
+  );
+}

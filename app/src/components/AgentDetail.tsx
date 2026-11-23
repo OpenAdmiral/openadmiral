@@ -19,6 +19,8 @@ import {
   RecordCircleLinearIcon,
   RefreshLinearIcon,
   DangerTriangleLinearIcon,
+  PinBoldIcon,
+  PinLinearIcon,
 } from "@solar-icons/react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Agent, AdmiralSession } from "@/lib/types";
@@ -95,7 +97,7 @@ type Props = {
    * One of several panes (the chat area split): only the active one takes the keys and the
    * keyboard focus; the header is tighter; `onClose` empties the pane.
    */
-  pane?: { active: boolean; onClose?: () => void };
+  pane?: { active: boolean; onClose?: () => void; /** A pane of a grid: kept, or the preview a click replaces (its name in italics). */ pin?: { pinned: boolean; toggle: () => void } };
   /** What to draw: everything, the agent without its inspector (a pane), or only the inspector (beside the panes). */
   part?: "all" | "main" | "inspector";
   /** The layout and text size control, in the header. */
@@ -337,6 +339,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
         viewMenu={viewMenu}
         viewMenuInPane={viewMenuInPane}
         onClosePane={pane?.onClose}
+        pin={pane?.pin}
       />
       {agent.status === "waiting" && s?.waiting && (
         <div className={cn("mb-3 flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm", compact ? "mx-3 gap-2 px-3 py-2 text-xs" : "mx-5")}>
@@ -485,6 +488,7 @@ function Header({
   viewMenu,
   viewMenuInPane,
   onClosePane,
+  pin,
 }: {
   agent: Agent;
   now: number;
@@ -506,6 +510,7 @@ function Header({
   viewMenu?: React.ReactNode;
   viewMenuInPane?: boolean;
   onClosePane?: () => void;
+  pin?: { pinned: boolean; toggle: () => void };
 }) {
   const s = agent.session;
   const ctx = s?.context;
@@ -544,7 +549,7 @@ function Header({
           <NameEditor value={agent.name} onSave={(name) => renaming.save(agent, name)} onCancel={renaming.cancel} className="max-w-sm text-xl tracking-tight" />
         ) : (
           // The name fills a pane's header: it has to move the window too. "deep": its twin tag as well.
-          <h1 data-tauri-drag-region="deep" className={cn("truncate font-semibold tracking-tight", compact ? "text-[15px]" : "text-xl", compact && "min-w-0 flex-1", active ? "text-ink" : "text-ink-2")}>
+          <h1 data-tauri-drag-region="deep" className={cn("truncate font-semibold tracking-tight", compact ? "text-[15px]" : "text-xl", compact && "min-w-0 flex-1", active ? "text-ink" : "text-ink-2", pin && !pin.pinned && "font-medium italic")}>
             {agent.name}
             {agent.twin && <span className="ml-2 font-mono text-sm font-normal text-ink-3">{agent.twin}</span>}
           </h1>
@@ -625,6 +630,21 @@ function Header({
               )}
             >
               {floatAction.kind === "float" ? <MaximizeSquare3LinearIcon size={17} /> : <MinimizeSquare3LinearIcon size={17} />}
+            </button>
+          </Tip>
+        )}
+        {pin && (
+          <Tip side="bottom" content={<TipLabel label={pin.pinned ? "Kept: a click on another agent never replaces it. Click to let it go" : "Preview: the next agent you click replaces it. Click to keep it (typing in it keeps it too)"} />}>
+            <button
+              onClick={pin.toggle}
+              aria-label={pin.pinned ? "Let this pane go" : "Keep this pane"}
+              aria-pressed={pin.pinned}
+              className={cn(
+                "inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-all duration-200 hover:bg-line hover:text-ink focus:outline-none focus:ring-2 focus:ring-brand-500",
+                pin.pinned ? "text-ink-3 @max-[300px]:hidden @max-[300px]:group-hover/pane:inline-flex" : "text-brand-600 dark:text-brand-400",
+              )}
+            >
+              {pin.pinned ? <PinBoldIcon size={15} /> : <PinLinearIcon size={15} />}
             </button>
           </Tip>
         )}

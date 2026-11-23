@@ -24,6 +24,10 @@ type Props = {
   onPick: (t: Target) => void;
 };
 
+/** ↵ opens an agent in this window, ⌘↵ in a window of its own, ⌥↵ in the main window. */
+type Where = "here" | "window" | "main";
+const whereOf = (e: { metaKey: boolean; altKey: boolean }): Where => (e.metaKey ? "window" : e.altKey ? "main" : "here");
+
 /**
  * ⌘K, in every window: the open windows as cards, then agents, prompts, artifacts and
  * Up next. What it lists is taken when it opens and stays put while you look.
@@ -62,17 +66,18 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
     list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
-  const pick = (h: Hit | undefined) => {
+  const pick = (h: Hit | undefined, where: Where = "here") => {
     if (!h) return;
     onClose();
     const t = h.target;
-    // An agent with a window of its own: that window comes forward.
-    const own = t.kind === "agent" ? windows.find((w) => w.id === t.id) : undefined;
+    // An agent another window shows (its own, or a grid's pane): that window comes forward.
+    const holder = t.kind === "agent" ? windows.find((w) => w.id === t.id || w.sessions?.includes(t.id)) : undefined;
     if (t.kind === "window") void invoke("window_focus", { label: t.label });
     else if (t.kind === "new-window") void invoke("grid_new", { sessions: [] });
-    else if (own) {
-      if (own.label !== here) void invoke("window_focus", { label: own.label });
-    } else if (here === "main") onPick(t);
+    else if (t.kind === "agent" && where === "window" && !holder) void invoke("float_open", { sessionId: t.id, title: agents.find((a) => a.id === t.id)?.name ?? "" });
+    else if (holder) {
+      if (holder.label !== here) void invoke("window_focus", { label: holder.label });
+    } else if (here === "main" || (where === "here" && t.kind === "agent")) onPick(t);
     else void invoke("palette_pick", { target: t });
   };
   const cards = results.filter((h) => h.section === "Windows").length;
@@ -83,7 +88,7 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
     else if (onCard && e.key === "ArrowRight") setIndex((i) => Math.min(cards - 1, i + 1));
     else if (onCard && e.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
     else if (e.key === "Tab" && cards) setIndex((i) => (e.shiftKey ? (i - 1 + cards) % cards : (i + 1) % cards));
-    else if (e.key === "Enter") pick(results[index]);
+    else if (e.key === "Enter") pick(results[index], whereOf(e));
     else if (e.key === "Escape") onClose();
     else return;
     e.preventDefault();
@@ -149,7 +154,7 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
                           type="button"
                           data-index={i}
                           onMouseMove={() => setIndex(i)}
-                          onClick={() => pick(h)}
+                          onClick={(e) => pick(h, whereOf(e))}
                           className={cn("flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left", i === index ? "bg-brand-500/12 text-ink" : "text-ink-2")}
                         >
                           <span className="min-w-0 flex-1 truncate text-sm">{h.title}</span>
@@ -162,16 +167,24 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
                 </>
               )}
             </div>
-            {cards > 0 && (
-              <div className="flex items-center gap-3 border-t border-line px-4 py-1.5 text-[11px] text-ink-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-line px-4 py-1.5 text-[11px] text-ink-3">
+              {cards > 0 && (
                 <span>
                   <kbd className="font-sans">⇥</kbd> next window
                 </span>
+              )}
+              <span>
+                <kbd className="font-sans">↵</kbd> {here === "main" ? "open" : "open in this window"}
+              </span>
+              <span>
+                <kbd className="font-sans">⌘↵</kbd> in its own window
+              </span>
+              {here !== "main" && (
                 <span>
-                  <kbd className="font-sans">↵</kbd> go there
+                  <kbd className="font-sans">⌥↵</kbd> in the main window
                 </span>
-              </div>
-            )}
+              )}
+            </div>
           </motion.div>
         </motion.div>
       )}
@@ -216,7 +229,7 @@ function WindowTile({ hit, active, index, onHover, onPick }: { hit: Hit; active:
  * ⌘K in a floating window: the same search, with its own shortcut. What it picks opens in
  * the window that shows it (an agent's own window, else the main window).
  */
-export function WindowPalette({ agents, artifacts, queues }: { agents: Agent[]; artifacts: Artifact[]; queues: Record<string, QueueEntry> }) {
+export function WindowPalette({ agents, artifacts, queues, onAgent }: { agents: Agent[]; artifacts: Artifact[]; queues: Record<string, QueueEntry>; /** An agent picked to open in this window; without it, it opens in the main window. */ onAgent?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const here = useMemo(() => {
     try {
@@ -236,5 +249,5 @@ export function WindowPalette({ agents, artifacts, queues }: { agents: Agent[]; 
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   const hits = useMemo(() => (open ? collect(agents, artifacts, queues, []) : []), [open, agents, artifacts, queues]);
-  return <CommandPalette open={open} hits={hits} agents={agents} here={here} onClose={() => setOpen(false)} onPick={(t) => void invoke("palette_pick", { target: t })} />;
+  return <CommandPalette open={open} hits={hits} agents={agents} here={here} onClose={() => setOpen(false)} onPick={(t) => (t.kind === "agent" && onAgent ? onAgent(t.id) : void invoke("palette_pick", { target: t }))} />;
 }

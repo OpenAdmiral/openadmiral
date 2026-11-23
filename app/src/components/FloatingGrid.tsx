@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { LinkGate } from "@/components/LinkGate";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdmiral } from "@/lib/admiral";
 import { useSeen } from "@/lib/artifacts";
 import { devEnv } from "@/lib/dev";
@@ -9,12 +10,12 @@ import { parseFocus } from "@/lib/focus";
 import { useHandoffs } from "@/lib/handoffs";
 import { useLifecycle } from "@/lib/lifecycle";
 import { matchShortcut } from "@/lib/shortcuts";
-import { gridState, relayout, type SplitState } from "@/lib/split";
+import { clearPane, gridState, isPinned, pin, place, putAt, relayout, type SplitState } from "@/lib/split";
 import { useUiState } from "@/lib/ui";
 import { AgentDetail } from "./AgentDetail";
 import { WindowPalette } from "./CommandPalette";
 import { ConfirmDialog, Notices } from "./Overlays";
-import { PanePicker, SplitPanes, ViewMenu } from "./Split";
+import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "./Split";
 import { setTerminalScale } from "./Terminal";
 import { TooltipProvider } from "./Tooltip";
 import { RestartTrustDialog } from "./TrustPanel";
@@ -109,6 +110,35 @@ export function FloatingGrid({ id }: { id: string }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [ui]);
 
+  // ⌘K here: the agent goes where a click would put it; with every pane kept, beside them.
+  const [peek, setPeek] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<string | null>(null);
+  const openHere = (id: string) => {
+    if (!grid) return;
+    const next = place(grid, id);
+    if (next) {
+      update(() => next);
+      setPeek(null);
+    } else setPeek(id);
+  };
+  const placeAt = useCallback(
+    (i: number) => {
+      const id = placing;
+      if (!id) return;
+      setPlacing(null);
+      setPeek(null);
+      update((g) => putAt(g, i, id));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [placing],
+  );
+  const cancelPlacing = useCallback(() => setPlacing(null), []);
+  usePlaceKeys(!!placing, grid?.panes.length ?? 0, placeAt, cancelPlacing);
+  const peekAgent = peek ? agents.find((a) => a.id === peek) : undefined;
+  useEffect(() => {
+    if (peek && (!peekAgent || grid?.panes.includes(peek))) setPeek(null);
+  }, [peek, peekAgent, grid]);
+
   const others = useMemo(() => agents.filter((a) => !grid?.panes.includes(a.id) && a.status !== "ended" && !a.unplugged), [agents, grid]);
 
   return (
@@ -127,7 +157,8 @@ export function FloatingGrid({ id }: { id: string }) {
             />
           )}
         </div>
-        <div className="min-h-0 flex-1 px-1.5 pb-1.5">
+        <div className="relative min-h-0 flex-1 px-1.5 pb-1.5">
+          {placing && <PlaceBanner name={agents.find((a) => a.id === placing)?.name ?? "it"} onCancel={cancelPlacing} />}
           {grid && (
             <SplitPanes
               layout={grid.layout}
@@ -138,15 +169,18 @@ export function FloatingGrid({ id }: { id: string }) {
                 const active = i === grid.active;
                 if (!a)
                   return (
-                    <PanePicker
-                      sidebar={false}
-                      agents={others}
-                      active={active}
-                      onFocus={() => update((g) => ({ ...g, active: i }))}
-                      onPick={(pick) => update((g) => ({ ...g, panes: g.panes.map((p, j) => (j === i ? pick : p)), active: i }))}
-                    />
+                    <PaneSlot index={i} placing={!!placing} onPlace={() => placeAt(i)}>
+                      <PanePicker
+                        sidebar={false}
+                        agents={others}
+                        active={active}
+                        onFocus={() => update((g) => ({ ...g, active: i }))}
+                        onPick={(pick) => update((g) => putAt(g, i, pick))}
+                      />
+                    </PaneSlot>
                   );
                 return (
+                  <PaneSlot index={i} placing={!!placing} onPlace={() => placeAt(i)} onKeep={() => !isPinned(grid, i) && update((g) => pin(g, i))}>
                   <div className="h-full" onPointerDownCapture={() => !active && update((g) => ({ ...g, active: i }))}>
                     <AgentDetail
                       key={a.id}
@@ -169,23 +203,65 @@ export function FloatingGrid({ id }: { id: string }) {
                       artifactFocus={artifactFocus?.sessionId === a.id ? artifactFocus : undefined}
                       seen={seen}
                       pluginInstalled={pluginInstalled}
-                      pane={{ active, onClose: () => update((g) => ({ ...g, panes: g.panes.map((p, j) => (j === i ? null : p)) })) }}
+                      pane={{ active, onClose: () => update((g) => clearPane(g, i)), pin: { pinned: isPinned(grid, i), toggle: () => update((g) => pin(g, i, !isPinned(g, i))) } }}
                       part="main"
                       dense={dense}
                       textScale={textScale}
                       restarting={life.restarting.includes(a.id)}
                     />
                   </div>
+                  </PaneSlot>
                 );
               }}
             />
           )}
+          <AnimatePresence>
+            {peekAgent && !placing && (
+              <PeekPanel
+                key={peekAgent.id}
+                agent={peekAgent}
+                onPlace={() => setPlacing(peekAgent.id)}
+                onWindow={() => {
+                  setPeek(null);
+                  void invoke("float_open", { sessionId: peekAgent.id, title: peekAgent.name });
+                }}
+                onClose={() => setPeek(null)}
+              >
+                <AgentDetail
+                  key={`peek:${peekAgent.id}`}
+                  agent={peekAgent}
+                  now={now}
+                  handoff={handoffs.find((h) => h.sessionId === peekAgent.id)}
+                  request={requests[peekAgent.id]}
+                  inspectorHidden
+                  onToggleInspector={() => {}}
+                  layout={ui}
+                  actions={life.actions}
+                  closing={life.closing.has(peekAgent.id)}
+                  preview={preview}
+                  agents={agents}
+                  queue={queues[peekAgent.id]}
+                  onError={(m) => life.notify(m, "error")}
+                  onNotice={(m) => life.notify(m)}
+                  onConfirm={life.setConfirm}
+                  artifacts={artifacts.filter((x) => x.sessionId === peekAgent.id)}
+                  seen={seen}
+                  pluginInstalled={pluginInstalled}
+                  pane={{ active: true }}
+                  part="main"
+                  dense={dense}
+                  textScale={textScale}
+                  restarting={life.restarting.includes(peekAgent.id)}
+                />
+              </PeekPanel>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <ConfirmDialog confirm={life.confirm} onClose={() => life.setConfirm(null)} />
       <RestartTrustDialog ask={life.trustAsk} onRetry={life.trustRetry} onCancel={life.trustCancel} />
       <Notices notices={life.notices} />
-      <WindowPalette agents={agents} artifacts={artifacts} queues={queues} />
+      <WindowPalette agents={agents} artifacts={artifacts} queues={queues} onAgent={openHere} />
       <LinkGate />
     </TooltipProvider>
   );

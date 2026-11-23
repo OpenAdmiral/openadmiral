@@ -116,7 +116,7 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
                 onLayout={(l) => {
                   if (l === "1") return;
                   // More panes: this window becomes a grid, its agent in the first one.
-                  invoke<string>("float_to_grid", { layout: l }).then(
+                  invoke<string>("float_to_grid", { layout: l, add: null }).then(
                     (g) => onGrid?.(g),
                     (e) => life.notify(String(e), "error"),
                   );
@@ -137,7 +137,19 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
       <ConfirmDialog confirm={life.confirm} onClose={() => life.setConfirm(null)} />
       <RestartTrustDialog ask={life.trustAsk} onRetry={life.trustRetry} onCancel={life.trustCancel} />
       <Notices notices={life.notices} />
-      <WindowPalette agents={agents} artifacts={artifacts} queues={queues} />
+      <WindowPalette
+        agents={agents}
+        artifacts={artifacts}
+        queues={queues}
+        // Another agent here: this window becomes a grid of two, the new one beside this one.
+        onAgent={(other) =>
+          other !== current &&
+          invoke<string>("float_to_grid", { layout: "2v", add: other }).then(
+            (g) => onGrid?.(g),
+            (e) => life.notify(String(e), "error"),
+          )
+        }
+      />
       <LinkGate />
     </TooltipProvider>
   );
