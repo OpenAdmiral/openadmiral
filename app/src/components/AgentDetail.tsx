@@ -634,7 +634,7 @@ function Header({
           </Tip>
         )}
         {pin && (
-          <Tip side="bottom" content={<TipLabel label={pin.pinned ? "Kept: a click on another agent never replaces it. Click to let it go" : "Preview: the next agent you click replaces it. Click to keep it (typing in it keeps it too)"} />}>
+          <Tip side="bottom" content={<TipLabel label={pin.pinned ? "Kept · click to let it go" : "Preview: a click replaces it · click to keep"} />}>
             <button
               onClick={pin.toggle}
               aria-label={pin.pinned ? "Let this pane go" : "Keep this pane"}
