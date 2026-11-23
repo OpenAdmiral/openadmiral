@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { cloneElement, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { cloneElement, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Agent } from "@/lib/types";
 import { branchTone, cn, contextUsed, fillText } from "@/lib/utils";
@@ -36,6 +36,20 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("openadmiral:tip-hide", off);
   }, [hide]);
 
+  // Kept inside the window: a tooltip under a button at the edge slides in, its arrow stays on the button.
+  const box = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!shown || shown.side === "right" || !el) return setShift(0);
+    // Where it would sit unshifted.
+    const r = el.getBoundingClientRect();
+    const left = r.left - (parseFloat(el.style.marginLeft) || 0);
+    const right = left + r.width;
+    const margin = 8;
+    setShift(right > window.innerWidth - margin ? window.innerWidth - margin - right : left < margin ? margin - left : 0);
+  }, [shown]);
+
   const pos = shown && (shown.side === "right" ? { x: shown.rect.right + 10, y: shown.rect.top + shown.rect.height / 2 } : { x: shown.rect.left + shown.rect.width / 2, y: shown.rect.bottom + 8 });
 
   return (
@@ -54,6 +68,8 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
               transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 700, damping: 42, mass: 0.6, opacity: { duration: 0.08 } }}
             >
               <div
+                ref={box}
+                style={shift ? { marginLeft: shift } : undefined}
                 className={cn(
                   "relative max-w-72 rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-lg",
                   "border-black/[0.08] bg-white text-ink dark:border-white/10 dark:bg-[#0e0f12]/92 dark:text-ink dark:backdrop-blur-md",
@@ -62,6 +78,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
               >
                 {/* The arrow points back at what the tooltip explains. */}
                 <span
+                  style={shift ? { marginLeft: -shift } : undefined}
                   className={cn(
                     "absolute size-2 rotate-45 border bg-white dark:bg-[#0e0f12]",
                     shown.side === "right"
