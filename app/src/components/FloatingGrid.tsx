@@ -18,7 +18,9 @@ import { FloatSidebar } from "./FloatSidebar";
 import { ConfirmDialog, Notices } from "./Overlays";
 import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "./Split";
 import { setTerminalScale } from "./Terminal";
-import { TooltipProvider } from "./Tooltip";
+import { Tip, TipLabel, TooltipProvider } from "./Tooltip";
+import { SidebarMinimalisticLinearIcon } from "@solar-icons/react";
+import { cn } from "@/lib/utils";
 import { RestartTrustDialog } from "./TrustPanel";
 
 const EMPTY: SplitState = { layout: "2v", panes: [null, null], active: 0 };
@@ -39,6 +41,23 @@ export function FloatingGrid({ id }: { id: string }) {
   const handoffs = useHandoffs(() => {});
   const textScale = ui.textScale ?? 1;
   const [dense, setDense] = useState(false);
+  // The inspector of the active pane's agent, as in the main window (⌘⌥0); hidden at first.
+  const [inspectorHidden, setInspectorHidden] = useState(() => {
+    try {
+      return localStorage.getItem("openadmiral.grid-inspector") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const toggleInspector = () =>
+    setInspectorHidden((h) => {
+      try {
+        localStorage.setItem("openadmiral.grid-inspector", h ? "1" : "0");
+      } catch {
+        // Only a convenience.
+      }
+      return !h;
+    });
 
   useEffect(() => void devEnv.then((d) => setPreview(d.preview)), []);
   useEffect(() => setTerminalScale(textScale), [textScale]);
@@ -102,7 +121,7 @@ export function FloatingGrid({ id }: { id: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = matchShortcut(e);
-      const run = k === "close-agent" ? () => invoke("float_close") : k === "text-bigger" ? () => ui.stepText(1) : k === "text-smaller" ? () => ui.stepText(-1) : undefined;
+      const run = k === "close-agent" ? () => invoke("float_close") : k === "toggle-inspector" ? toggleInspector : k === "text-bigger" ? () => ui.stepText(1) : k === "text-smaller" ? () => ui.stepText(-1) : undefined;
       if (!run) return;
       e.preventDefault();
       run();
@@ -136,6 +155,7 @@ export function FloatingGrid({ id }: { id: string }) {
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   usePlaceKeys(!!placing, grid?.panes.length ?? 0, placeAt, cancelPlacing);
   const peekAgent = peek ? agents.find((a) => a.id === peek) : undefined;
+  const activeAgent = grid ? agents.find((a) => a.id === grid.panes[grid.active]) : undefined;
   useEffect(() => {
     if (peek && (!peekAgent || grid?.panes.includes(peek))) setPeek(null);
   }, [peek, peekAgent, grid]);
@@ -169,8 +189,18 @@ export function FloatingGrid({ id }: { id: string }) {
               onDense={() => setDense((x) => !x)}
             />
           )}
+          <Tip side="bottom" content={<TipLabel label={inspectorHidden ? "Show the inspector" : "Hide the inspector"} kbd="⌘⌥0" />}>
+            <button
+              onClick={toggleInspector}
+              aria-label={inspectorHidden ? "Show the inspector" : "Hide the inspector"}
+              className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-line hover:text-ink", inspectorHidden ? "text-ink-2" : "text-ink")}
+            >
+              <SidebarMinimalisticLinearIcon size={18} />
+            </button>
+          </Tip>
         </div>
-        <div className="relative min-h-0 flex-1 px-1.5 pb-1.5">
+        <div className="flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1 px-1.5 pb-1.5">
           {placing && <PlaceBanner name={agents.find((a) => a.id === placing)?.name ?? "it"} onCancel={cancelPlacing} />}
           {grid && (
             <SplitPanes
@@ -269,6 +299,32 @@ export function FloatingGrid({ id }: { id: string }) {
               </PeekPanel>
             )}
           </AnimatePresence>
+        </div>
+        {!inspectorHidden && activeAgent && (
+          <AgentDetail
+            key={`inspector:${activeAgent.id}`}
+            agent={activeAgent}
+            now={now}
+            handoff={handoffs.find((h) => h.sessionId === activeAgent.id)}
+            request={requests[activeAgent.id]}
+            inspectorHidden={false}
+            onToggleInspector={toggleInspector}
+            layout={ui}
+            actions={life.actions}
+            closing={life.closing.has(activeAgent.id)}
+            preview={preview}
+            agents={agents}
+            queue={queues[activeAgent.id]}
+            onError={(m) => life.notify(m, "error")}
+            onNotice={(m) => life.notify(m)}
+            onConfirm={life.setConfirm}
+            artifacts={artifacts.filter((x) => x.sessionId === activeAgent.id)}
+            seen={seen}
+            pluginInstalled={pluginInstalled}
+            pane={{ active: false }}
+            part="inspector"
+          />
+        )}
         </div>
       </div>
       )}

@@ -121,6 +121,11 @@ function wire() {
   window.addEventListener("focus", () => {
     for (const [key, t] of live) if (visible(t)) repaintTerminal(key);
   });
+  // A bad atlas can also come mid-session, with nothing to tell it by: fresh glyphs every
+  // minute for what is on screen, so it never stays for long.
+  setInterval(() => {
+    if (!document.hidden) for (const t of live.values()) if (visible(t)) redrawGlyphs(t);
+  }, 60_000);
   // Back from sleep or from another Space: the glyphs may be gone even without a focus change.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") for (const t of live.values()) if (visible(t)) redrawGlyphs(t);
@@ -382,6 +387,8 @@ export function disposeTerminal(key: string) {
   live.delete(key);
   t.term.dispose();
   t.el.remove();
+  // Its GPU atlas may have been the one the others drew from.
+  for (const o of live.values()) if (visible(o)) redrawGlyphs(o);
 }
 
 async function spawn(key: string, t: Live, argv: string[], cwd: string, instance?: string | number, env?: [string, string][]) {
