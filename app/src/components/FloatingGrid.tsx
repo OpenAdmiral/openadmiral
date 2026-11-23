@@ -140,7 +140,7 @@ export function FloatingGrid({ id }: { id: string }) {
     if (peek && (!peekAgent || grid?.panes.includes(peek))) setPeek(null);
   }, [peek, peekAgent, grid]);
 
-  const others = useMemo(() => agents.filter((a) => !grid?.panes.includes(a.id) && a.status !== "ended" && !a.unplugged), [agents, grid]);
+  const others = useMemo(() => agents.filter((a) => !grid?.panes.includes(a.id) && !a.unplugged), [agents, grid]);
 
   return (
     <TooltipProvider>

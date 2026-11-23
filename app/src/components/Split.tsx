@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { fold } from "@/lib/search";
 import { COLUMNS, LAYOUTS, type SplitLayout } from "@/lib/split";
 import type { Agent } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -309,6 +310,11 @@ export function ViewMenu({
 
 /** An empty pane: the agents not on screen, to pick one (or pick in the sidebar). */
 export function PanePicker({ agents, active, onPick, onFocus, sidebar = true }: { agents: Agent[]; active: boolean; onPick: (id: string) => void; onFocus: () => void; sidebar?: boolean }) {
+  const [query, setQuery] = useState("");
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  // Running agents first, then the ones that ended (picking one resumes it in the pane).
+  const sorted = [...agents.filter((a) => a.status !== "ended"), ...agents.filter((a) => a.status === "ended")];
+  const hits = sorted.filter((a) => words.every((w) => fold(`${a.name} ${a.project}`).includes(w)));
   return (
     <div className="flex h-full min-w-0 overflow-hidden p-1.5" onPointerDown={onFocus}>
       <div
@@ -322,8 +328,21 @@ export function PanePicker({ agents, active, onPick, onFocus, sidebar = true }: 
         <p className="mt-0.5 mb-3 text-xs text-ink-3">
           {!sidebar ? "It moves here from the window it is in." : active ? "Or click one in the sidebar." : "Click here, then pick one in the sidebar."}
         </p>
+        {agents.length > 6 && (
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && hits[0]) onPick(hits[0].id);
+              else if (e.key === "Escape") setQuery("");
+            }}
+            placeholder={`Search ${agents.length} agents…`}
+            spellCheck={false}
+            className="mb-2 h-8 w-full max-w-xs shrink-0 rounded-lg border border-line-strong bg-canvas px-3 text-xs text-ink placeholder:text-ink-3 focus:border-brand-500 focus:outline-none"
+          />
+        )}
         <div className="flex min-h-0 w-full max-w-xs flex-col gap-0.5 overflow-y-auto text-left">
-          {agents.map((a) => (
+          {hits.map((a) => (
             <button key={a.id} onClick={() => onPick(a.id)} className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-line">
               <StatusIcon status={a.status} tip={false} />
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{a.name}</span>
@@ -331,6 +350,7 @@ export function PanePicker({ agents, active, onPick, onFocus, sidebar = true }: 
             </button>
           ))}
           {agents.length === 0 && <p className="text-center text-xs text-ink-3">Every agent is already on screen.</p>}
+          {agents.length > 0 && hits.length === 0 && <p className="text-center text-xs text-ink-3">No agent matches “{query}”.</p>}
         </div>
       </div>
     </div>
