@@ -99,7 +99,7 @@ export function FloatSidebar({
 
   return (
     <WhereContext.Provider value={where}>
-      <div className="flex h-full">
+      <div className="flex h-full bg-panel">
         <div className="float-sidebar h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none" style={{ width: open ? 272 : 44 }}>
           {open ? (
             <Sidebar
@@ -140,7 +140,7 @@ export function FloatSidebar({
             />
           )}
         </div>
-        <div className="min-w-0 flex-1 border-l border-line">{children(!open)}</div>
+        <div className="min-w-0 flex-1 border-l border-line bg-panel">{children(!open)}</div>
       </div>
     </WhereContext.Provider>
   );
