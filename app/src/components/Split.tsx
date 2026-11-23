@@ -413,18 +413,25 @@ export function PlaceBanner({ name, onCancel }: { name: string; onCancel: () => 
  * From here it can go into the grid (a pane you pick) or a window of its own.
  */
 export function PeekPanel({ agent, onPlace, onWindow, onClose, children }: { agent: Agent; onPlace: () => void; onWindow: () => void; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      // Escape in its terminal belongs to Claude Code.
-      if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
+      if (e.key !== "Escape") return;
+      // In its own terminal, while the agent works or waits for an answer, Escape belongs to
+      // Claude Code (it interrupts, it declines); idle, it closes the panel.
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".xterm") && box.current?.contains(t) && (agent.status === "working" || agent.status === "waiting")) return;
+      e.preventDefault();
+      e.stopPropagation();
       onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    // Capture: the grid's terminals would take it first.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose, agent.status]);
   return (
     <motion.div
+      ref={box}
       initial={{ opacity: 0, x: 24 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 24 }}
