@@ -63,11 +63,30 @@ function drawOnGpu(t: Live) {
   t.gpu = true;
   try {
     const gpu = new WebglAddon();
-    gpu.onContextLoss(() => gpu.dispose());
+    gpu.onContextLoss(() => {
+      gpu.dispose();
+      // The others in this window share its atlas: draw them again too.
+      for (const o of live.values()) if (o !== t && visible(o)) redrawGlyphs(o);
+    });
     t.term.loadAddon(gpu);
   } catch {
     /* HTML it stays */
   }
+}
+
+/**
+ * Draws every row again with fresh glyphs. On the GPU, terminals with the same font share one
+ * texture atlas, and it can go bad (a context lost in another terminal, the Mac waking up):
+ * most letters then draw as blanks while a few, added later, still show. Clearing it has
+ * them drawn again on the next frame; without WebGL it is only a repaint.
+ */
+function redrawGlyphs(t: Live) {
+  try {
+    if (t.gpu) t.term.clearTextureAtlas();
+  } catch {
+    /* the addon is gone: HTML again */
+  }
+  t.term.refresh(0, t.term.rows - 1);
 }
 
 const live = new Map<string, Live>();
@@ -101,6 +120,10 @@ function wire() {
   // The window shown again (from the tray, another app): repaint what is on screen.
   window.addEventListener("focus", () => {
     for (const [key, t] of live) if (visible(t)) repaintTerminal(key);
+  });
+  // Back from sleep or from another Space: the glyphs may be gone even without a focus change.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") for (const t of live.values()) if (visible(t)) redrawGlyphs(t);
   });
 }
 
@@ -313,7 +336,7 @@ export function repaintTerminal(key: string, delay = 140) {
           })
           .catch(unmute);
       }
-      t.term.refresh(0, t.term.rows - 1);
+      redrawGlyphs(t);
     }, delay),
   );
 }

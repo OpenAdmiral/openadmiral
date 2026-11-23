@@ -334,13 +334,48 @@ static AGENTS: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync
 /// poll, the hand-offs, the scheduler and discovery all ask.
 const AGENTS_FRESH: Duration = Duration::from_millis(1500);
 
+/// `claude agents` answers in about a second; one that hangs must not hang what waits on it.
+const AGENTS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// A command's output, or none if it fails to start or is still running after `limit` (then
+/// it is killed).
+pub fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Option<std::process::Output> {
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().ok()?;
+    // Read the pipes on their own threads, so a full pipe never blocks the child.
+    let mut so = child.stdout.take()?;
+    let mut se = child.stderr.take()?;
+    let out_t = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut so, &mut b);
+        b
+    });
+    let err_t = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut se, &mut b);
+        b
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    Some(std::process::Output { status, stdout: out_t.join().unwrap_or_default(), stderr: err_t.join().unwrap_or_default() })
+}
+
 pub fn claude_agents() -> Option<Value> {
     if let Some((at, v)) = AGENTS.lock().ok()?.as_ref() {
         if at.elapsed() < AGENTS_FRESH {
             return Some(v.clone());
         }
     }
-    let out = claude_cmd().args(["agents", "--json"]).output().ok()?;
+    let out = output_within(claude_cmd().args(["agents", "--json"]), AGENTS_TIMEOUT)?;
     let mut v: Value = serde_json::from_slice(&out.stdout).ok()?;
     with_versions(&mut v);
     if let Ok(mut cache) = AGENTS.lock() {

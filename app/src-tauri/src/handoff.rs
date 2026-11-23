@@ -115,7 +115,11 @@ pub async fn handoff_start(app: AppHandle, session_id: String, name: String, cwd
     if panel_open(&session_id) {
         return Err(format!("{name} is still open in its editor's Claude Code panel, which can't hand it over: close its tab there, then resume it here."));
     }
-    let agents = crate::claude_agents().ok_or("could not ask claude which sessions are running")?;
+    // Off the async runtime: `claude agents` takes a second or more.
+    let agents = tauri::async_runtime::spawn_blocking(crate::claude_agents)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Could not ask claude which sessions are running (it did not answer). Try again in a moment.")?;
     let from = match crate::agent_row(&agents, &session_id) {
         Some(r) if r.get("kind").and_then(Value::as_str) == Some("interactive") => "terminal",
         Some(_) => return Err(format!("{name} is already running in OpenAdmiral.")),

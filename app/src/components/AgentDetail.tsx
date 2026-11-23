@@ -1030,10 +1030,11 @@ function ReadOnly({ agent, now, handoff: pending, request, autoResume, onElsewhe
           <button
             onClick={async () => {
               // The backend carries it from here; the sheet only shows how it goes.
+              // The sheet first: asking claude which sessions run can take a while.
               setStartError(null);
+              setHandoff(true);
               if (!pending || pending.state === "error" || pending.state === "expired")
                 await startHandoff(agent.id, agent.cli?.name ?? agent.session?.name ?? agent.name, agent.cwd).catch((e) => setStartError(String(e)));
-              setHandoff(true);
             }}
             className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
           >
