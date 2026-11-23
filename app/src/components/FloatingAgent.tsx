@@ -17,6 +17,7 @@ import { setTerminalScale } from "./Terminal";
 import { TooltipProvider } from "./Tooltip";
 import { ViewMenu } from "./Split";
 import { WindowPalette } from "./CommandPalette";
+import { FloatSidebar } from "./FloatSidebar";
 
 /** How long an agent may be missing before its window closes (a list can blink while it refreshes). */
 const GONE_AFTER_MS = 5000;
@@ -24,6 +25,13 @@ const GONE_AFTER_MS = 5000;
 /** The whole of a floating window: one agent, with the inspector a shortcut away. */
 export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid layout: this window shows that grid from now on. */ onGrid?: (gridId: string) => void }) {
   const { agents, now, queues, artifacts, requests, loaded, cliReady, superseded, pluginInstalled } = useAdmiral({ quiet: true });
+  // Another agent here: this window becomes a grid of two, the new one beside this one.
+  const addAgent = (other: string) =>
+    other !== current &&
+    invoke<string>("float_to_grid", { layout: "2v", add: other }).then(
+      (g) => onGrid?.(g),
+      (e) => life.notify(String(e), "error"),
+    );
   const [current, setCurrent] = useState(id);
   const [inspectorHidden, setInspectorHidden] = useState(true);
   const [preview, setPreview] = useState(false);
@@ -81,6 +89,18 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
 
   return (
     <TooltipProvider>
+      <FloatSidebar
+        here={getCurrentWebviewWindow().label}
+        agents={agents}
+        cliReady={cliReady}
+        queues={queues}
+        requests={requests}
+        unseen={seen.unseen}
+        actions={life.actions}
+        activeId={current}
+        onOpen={addAgent}
+      >
+      {(folded) => (
       <div className="h-full bg-panel">
         {agent ? (
           <AgentDetail
@@ -106,7 +126,7 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
             pane={{ active: true }}
             dense={!!ui.densePanes}
             textScale={textScale}
-            inset
+            inset={folded}
             restarting={life.restarting.includes(agent.id)}
             floatAction={{ kind: "dock", run: () => void invoke("float_dock") }}
             viewMenuInPane
@@ -134,6 +154,8 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
           </div>
         )}
       </div>
+      )}
+      </FloatSidebar>
       <ConfirmDialog confirm={life.confirm} onClose={() => life.setConfirm(null)} />
       <RestartTrustDialog ask={life.trustAsk} onRetry={life.trustRetry} onCancel={life.trustCancel} />
       <Notices notices={life.notices} />
@@ -141,14 +163,7 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
         agents={agents}
         artifacts={artifacts}
         queues={queues}
-        // Another agent here: this window becomes a grid of two, the new one beside this one.
-        onAgent={(other) =>
-          other !== current &&
-          invoke<string>("float_to_grid", { layout: "2v", add: other }).then(
-            (g) => onGrid?.(g),
-            (e) => life.notify(String(e), "error"),
-          )
-        }
+        onAgent={addAgent}
       />
       <LinkGate />
     </TooltipProvider>

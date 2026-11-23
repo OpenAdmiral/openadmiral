@@ -40,6 +40,22 @@ fn label_of(id: &str) -> Result<String, String> {
 
 fn tell(app: &AppHandle) {
     let _ = app.emit("openadmiral://floats", floats());
+    let _ = app.emit("openadmiral://agent-windows", agent_windows());
+}
+
+/// Which window shows each agent that is in a floating window (its own, or a grid's pane):
+/// session id → window label. The sidebars mark them, and a click brings that window forward.
+#[tauri::command]
+pub fn agent_windows() -> std::collections::HashMap<String, String> {
+    let mut out: std::collections::HashMap<String, String> = with(|m| m.iter().filter(|(_, v)| !v.starts_with("grid-")).map(|(k, v)| (v.clone(), k.clone())).collect());
+    with_grids(|g| {
+        for (label, sessions) in g.iter() {
+            for s in sessions {
+                out.insert(s.clone(), label.clone());
+            }
+        }
+    });
+    out
 }
 
 pub fn any() -> bool {

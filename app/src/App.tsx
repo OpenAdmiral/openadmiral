@@ -50,6 +50,7 @@ import { PluginSetup } from "@/components/PluginSetup";
 import { isFloatableView, VIEW_TITLE, viewFloatId, type FloatableView } from "@/components/FloatingView";
 import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "@/components/Split";
 import type { OpenHow } from "@/components/Sidebar";
+import { useWhere, WhereContext } from "@/lib/where";
 import { setTerminalAway, setTerminalScale } from "@/components/Terminal";
 import { clearPane, isPinned, pin, place, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
 
@@ -607,6 +608,8 @@ export default function App() {
 
   const selected = view?.kind === "agent" ? agents.find((a) => a.id === view.id) : undefined;
   const peekAgent = peek ? agents.find((a) => a.id === peek) : undefined;
+  // Agents on screen in other windows: the sidebar marks them.
+  const where = useWhere("main", undefined);
   const viewMenu = (
     <ViewMenu
       layout={split.layout}
@@ -671,6 +674,7 @@ export default function App() {
 
   return (
     <UnderwayContext.Provider value={underway}>
+    <WhereContext.Provider value={where}>
     <TooltipProvider>
     <div className="flex h-full">
       {/* The sidebar's width animates between full and rail; the views refit once it settles. */}
@@ -770,7 +774,7 @@ export default function App() {
                       aria-label={ui.rightCollapsed ? "Show the inspector" : "Hide the inspector"}
                       className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-line hover:text-ink", ui.rightCollapsed ? "text-ink-2" : "text-ink")}
                     >
-                      <SidebarMinimalisticLinearIcon size={18} className="-scale-x-100" />
+                      <SidebarMinimalisticLinearIcon size={18} />
                     </button>
                   </Tip>
                 </div>
@@ -871,6 +875,7 @@ export default function App() {
       <NewAgentSheet open={!!sheet} initialCwd={sheet ? sheet.cwd : undefined} onClose={() => setSheet(false)} agents={agents} onCreated={(shortId) => shortId && setOpenWhenListed({ shortId, at: Date.now() })} />
     </div>
     </TooltipProvider>
+    </WhereContext.Provider>
     </UnderwayContext.Provider>
   );
 }

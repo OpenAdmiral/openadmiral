@@ -1554,6 +1554,7 @@ pub fn run() {
             favicon::fetch_favicon,
             agent_resume_elsewhere,
             float::floats,
+            float::agent_windows,
             float::float_open,
             float::float_track,
             float::float_dock,

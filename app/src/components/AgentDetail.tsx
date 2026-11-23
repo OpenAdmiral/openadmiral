@@ -595,7 +595,7 @@ function Header({
               !inspector.hidden && "text-ink",
             )}
           >
-            <SidebarMinimalisticLinearIcon size={18} className="-scale-x-100" />
+            <SidebarMinimalisticLinearIcon size={18} />
             {inspector.attention && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-brand-500 ring-2 ring-canvas" />}
           </button>
         </Tip>

@@ -17,7 +17,8 @@ import {
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon } from "@solar-icons/react";
+import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon, WindowFrameLinearIcon } from "@solar-icons/react";
+import { useElsewhere, type Elsewhere } from "@/lib/where";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
@@ -81,6 +82,10 @@ type Props = {
   sort?: { mode: SortMode; set: (m: SortMode) => void; recent: Agent[]; now: number };
   /** The agent whose name is being edited in its row, and what to do with the result. */
   renaming?: { id: string; save: (a: Agent, name: string) => void; cancel: () => void };
+  /** A floating window's: the agents only, without the views above them or the footer. */
+  lite?: boolean;
+  /** The agents this window shows (a grid's panes); else the one selected. */
+  selectedIds?: string[];
 };
 
 // Sortable ids: folders, projects and agents share one DndContext, told apart by prefix.
@@ -113,7 +118,7 @@ const collisionFor =
     return closestCenter({ ...args, droppableContainers: only((c) => c.startsWith("p:") && containerOf(c.slice(2)) === mine) });
   };
 
-export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, onFloatView, onMoveTop, spaces, onMoveAgent, onResetOrder, actions, onClearEnded, queues, unseen, artifactCount, requests, onCollapse, onShortcuts, renaming, scheduledCount = 0, update,
+export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, onFloatView, onMoveTop, spaces, onMoveAgent, onResetOrder, actions, onClearEnded, queues, unseen, artifactCount, requests, onCollapse, onShortcuts, renaming, scheduledCount = 0, update, lite, selectedIds,
   pluginBehind,
   unplugged,
   sort }: Props) {
@@ -277,7 +282,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
             n={numbers.get(a.id)!}
             queued={pending(queues[a.id]).length}
             request={a.cli ? requests[a.id] : undefined}
-            selected={view?.kind === "agent" && view.id === a.id}
+            selected={selectedIds ? selectedIds.includes(a.id) : view?.kind === "agent" && view.id === a.id}
             still={still}
             onSelect={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
             onMenu={(e) => agentMenu(e, a, g)}
@@ -308,9 +313,10 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
             aria-label="Hide the sidebar"
             className="inline-flex size-7 items-center justify-center rounded-lg text-ink-2 transition-all duration-200 hover:bg-line-strong hover:text-ink focus:outline-none focus:ring-2 focus:ring-brand-500"
           >
-            <SidebarMinimalisticLinearIcon size={17} />
+            <SidebarMinimalisticLinearIcon size={17} className="-scale-x-100" />
           </button>
         </Tip>
+        {!lite && (
         <Tip side="bottom" content={<TipLabel label="New agent" kbd="⌘N" />}>
           <button
             onClick={() => onNew()}
@@ -320,8 +326,10 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
             <AddLinearIcon size={18} />
           </button>
         </Tip>
+        )}
       </div>
 
+      {!lite && (
       <nav className="px-3">
         <NavItem active={view?.kind === "agents"} onClick={() => onSelect({ kind: "agents" })} onFloat={() => onFloatView("agents")} icon={StructureLinearIcon} label="Agents" kbd="⌘E" />
         <NavItem active={view?.kind === "queue"} onClick={() => onSelect({ kind: "queue" })} onFloat={() => onFloatView("queue")} icon={PlaylistMinimalisticLinearIcon} label="Up next" kbd="⌘J">
@@ -342,6 +350,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
           )}
         </NavItem>
       </nav>
+      )}
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" onContextMenu={menus.empty}>
         {groups.length > 0 && sort && (
@@ -389,7 +398,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
                     n={numbers.get(a.id)!}
                     queued={pending(queues[a.id]).length}
                     request={a.cli ? requests[a.id] : undefined}
-                    selected={view?.kind === "agent" && view.id === a.id}
+                    selected={selectedIds ? selectedIds.includes(a.id) : view?.kind === "agent" && view.id === a.id}
                     onSelect={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
                     recent={{ at: lastActivity(a), now: sort!.now }}
                   />
@@ -479,6 +488,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         )}
       </div>
 
+      {!lite && (
       <footer className="shrink-0 border-t border-line px-5 pt-3.5 pb-2.5">
         {unplugged && unplugged.count > 0 && (
           <div className="mb-3 rounded-lg bg-brand-500/10 px-3 py-2 text-xs ring-1 ring-brand-500/25">
@@ -516,6 +526,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         )}
         <FooterStats todayCost={todayCost} rateLimits={rateLimits} onCosts={() => onSelect({ kind: "costs" })} onShortcuts={onShortcuts} />
       </footer>
+      )}
     </aside>
   );
 }
@@ -1180,6 +1191,7 @@ function AgentRow({
   recent?: { at: number; now: number };
 }) {
   const ctx = contextUsed(a.session?.context);
+  const elsewhere = useElsewhere(a.id);
   return (
     <button
       {...handle}
@@ -1212,6 +1224,7 @@ function AgentRow({
           {a.name}
           {a.twin && <span className="ml-1.5 font-mono text-[11px] font-normal text-ink-3">{a.twin}</span>}
         </span>
+        {elsewhere && <ElsewhereMark where={elsewhere} />}
         {queued > 0 && (
           <span title={`${queued} queued prompt${queued > 1 ? "s" : ""}`} className="rounded-full bg-brand-500/15 px-1.5 text-[10px] font-semibold leading-4 text-brand-700 tabular dark:text-brand-300">
             +{queued}
@@ -1257,3 +1270,15 @@ function AgentRow({
 /** How a click opens an agent: ⇧ in a window of its own, ⌥ in a pane you pick; plain is the usual. */
 export type OpenHow = "window" | "place";
 export const openHow = (e?: { shiftKey: boolean; altKey: boolean }): OpenHow | undefined => (e?.shiftKey ? "window" : e?.altKey ? "place" : undefined);
+
+/** An agent on screen in another window: the main window's panes, or a window of its own or a grid. */
+export function ElsewhereMark({ where, className }: { where: Elsewhere; className?: string }) {
+  return (
+    <span
+      title={where === "main" ? "In the main window: a click goes there" : "In another window: a click brings it forward"}
+      className={cn("inline-flex h-4 shrink-0 items-center rounded border border-line-strong px-1 text-[9.5px] font-medium text-ink-3", className)}
+    >
+      {where === "main" ? "main" : <WindowFrameLinearIcon size={10} />}
+    </span>
+  );
+}

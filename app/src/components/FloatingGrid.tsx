@@ -14,6 +14,7 @@ import { clearPane, gridState, isPinned, pin, place, putAt, relayout, type Split
 import { useUiState } from "@/lib/ui";
 import { AgentDetail } from "./AgentDetail";
 import { WindowPalette } from "./CommandPalette";
+import { FloatSidebar } from "./FloatSidebar";
 import { ConfirmDialog, Notices } from "./Overlays";
 import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "./Split";
 import { setTerminalScale } from "./Terminal";
@@ -29,7 +30,7 @@ const EMPTY: SplitState = { layout: "2v", panes: [null, null], active: 0 };
  * it out of the window that had it, and that window lets it go here too.
  */
 export function FloatingGrid({ id }: { id: string }) {
-  const { agents, now, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral({ quiet: true });
+  const { agents, now, queues, artifacts, requests, loaded, cliReady, superseded, pluginInstalled } = useAdmiral({ quiet: true });
   const [grid, setGrid] = useState<SplitState | null>(null);
   const [preview, setPreview] = useState(false);
   const life = useLifecycle(agents);
@@ -143,6 +144,18 @@ export function FloatingGrid({ id }: { id: string }) {
 
   return (
     <TooltipProvider>
+      <FloatSidebar
+        here={getCurrentWebviewWindow().label}
+        agents={agents}
+        cliReady={cliReady}
+        queues={queues}
+        requests={requests}
+        unseen={seen.unseen}
+        actions={life.actions}
+        activeId={grid?.panes[grid.active] ?? undefined}
+        onOpen={(sid, how) => (how === "place" ? setPlacing(sid) : openHere(sid))}
+      >
+      {() => (
       <div className="flex h-full flex-col bg-panel">
         {/* The title bar: traffic lights at its left, the layout at its right. */}
         <div data-tauri-drag-region className="flex h-[38px] shrink-0 items-center justify-end gap-1 px-2">
@@ -258,6 +271,8 @@ export function FloatingGrid({ id }: { id: string }) {
           </AnimatePresence>
         </div>
       </div>
+      )}
+      </FloatSidebar>
       <ConfirmDialog confirm={life.confirm} onClose={() => life.setConfirm(null)} />
       <RestartTrustDialog ask={life.trustAsk} onRetry={life.trustRetry} onCancel={life.trustCancel} />
       <Notices notices={life.notices} />

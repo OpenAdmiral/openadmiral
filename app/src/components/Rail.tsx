@@ -1,9 +1,10 @@
 import { DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon } from "@solar-icons/react";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { WhereContext } from "@/lib/where";
 import { slotOf, spaceKey, type Group, type Node as TreeNode } from "@/lib/order";
 import { popupMenu } from "@/lib/menu";
 import type { FloatableView } from "./FloatingView";
-import { SpaceTile, useFolded } from "./Sidebar";
+import { openHow, SpaceTile, useFolded, type OpenHow } from "./Sidebar";
 import { listMenus, type AgentActions } from "@/lib/lifecycle";
 import { cn } from "@/lib/utils";
 import { StatusIcon } from "./StatusIcon";
@@ -16,13 +17,17 @@ type Props = {
   tree?: TreeNode[];
   onFloatView: (view: FloatableView) => void;
   view: View | null;
-  onSelect: (v: View) => void;
+  onSelect: (v: View, how?: OpenHow) => void;
   onExpand: () => void;
   onShortcuts: () => void;
   scheduledCount?: number;
   actions: AgentActions;
   onClearEnded: () => void;
   onResetOrder: () => void;
+  /** A floating window's: the agents only, without the views above them. */
+  lite?: boolean;
+  /** The agents this window shows (a grid's panes); else the one selected. */
+  selectedIds?: string[];
 };
 
 /**
@@ -30,7 +35,8 @@ type Props = {
  * grouped by project, three nav icons, the expand button at the bottom.
  * Everything else is in the tooltips, which appear at once.
  */
-export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onShortcuts, scheduledCount = 0, actions, onClearEnded, onResetOrder }: Props) {
+export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onShortcuts, scheduledCount = 0, actions, onClearEnded, onResetOrder, lite, selectedIds }: Props) {
+  const where = useContext(WhereContext);
   // The same right-click menus as the full sidebar.
   const menus = listMenus(actions, { onClearEnded, onResetOrder });
   const nav: { kind: "agents" | "queue" | "costs" | "artifacts"; icon: typeof StructureLinearIcon; label: string; kbd: string; badge: boolean }[] = [
@@ -64,6 +70,7 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
     <aside className="flex h-full w-11 shrink-0 flex-col items-center">
       {/* The traffic lights sit at this height; the main pane's first header makes room for them. */}
       <div data-tauri-drag-region className="h-[52px] w-full shrink-0" />
+      {!lite && (
       <nav className="flex flex-col items-center gap-1">
         {nav.map(({ kind, icon: Icon, label, kbd, badge }) => (
           <Tip key={kind} content={<TipLabel label={label} kbd={kbd} />}>
@@ -86,7 +93,8 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
           </Tip>
         ))}
       </nav>
-      <div className="mt-3 mb-1 h-px w-5 bg-line" />
+      )}
+      {!lite && <div className="mt-3 mb-1 h-px w-5 bg-line" />}
       <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto py-1" onContextMenu={menus.empty}>
         {nodes.map((node, i) => {
           const list = node.kind === "group" ? [node.group] : node.groups;
@@ -113,17 +121,24 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
               )}
               {!isFolded &&
                 all.map((a) => {
-                  const selected = view?.kind === "agent" && view.id === a.id;
+                  const selected = selectedIds ? selectedIds.includes(a.id) : view?.kind === "agent" && view.id === a.id;
+                  const elsewhere = where[a.id];
                   n += 1;
                   return (
                     <Tip key={a.id} id={`rail-agent-${n}`} content={<AgentTip agent={a} n={n} />}>
                       <button
                         aria-label={a.name}
-                        onClick={() => onSelect({ kind: "agent", id: a.id })}
+                        onClick={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
                         onContextMenu={(e) => menus.agent(e, a)}
-                        className={cn("flex h-6 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-line", selected && "bg-line-strong")}
+                        className={cn("relative flex h-6 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-line", selected && "bg-line-strong")}
                       >
                         <StatusIcon status={a.status} tip={false} />
+                        {elsewhere && (
+                          <span
+                            title={elsewhere === "main" ? "In the main window" : "In another window"}
+                            className={cn("absolute right-0.5 bottom-0 size-2 rounded-[2px] border border-ink-3 bg-sidebar", elsewhere === "main" && "rounded-full")}
+                          />
+                        )}
                       </button>
                     </Tip>
                   );
@@ -147,7 +162,7 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
           onClick={onExpand}
           className="mb-3 flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-line hover:text-ink"
         >
-          <SidebarMinimalisticLinearIcon size={16} />
+          <SidebarMinimalisticLinearIcon size={16} className="-scale-x-100" />
         </button>
       </Tip>
     </aside>
