@@ -2,6 +2,9 @@ import { AlarmLinearIcon, RepeatLinearIcon } from "@solar-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_DAYS, WEEKDAYS, classifyQueueText, parseSlash, scheduleLabel, suggestCommands, type QueueCommand, type QueueCondition } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
+import { insertMention, matchAgents, mentionAt } from "@/lib/mention";
+import type { Agent } from "@/lib/types";
+import { MentionList } from "./MentionList";
 
 /** A queued text as it will go: a slash command reads as one (mono, its name tinted), a prompt as prose. */
 export function QueueText({ text, className, clamp = 3 }: { text: string; className?: string; clamp?: 2 | 3 }) {
@@ -55,6 +58,7 @@ export function QueueInput({
   className,
   onReloadPlugins,
   whereElse,
+  mentions,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -69,6 +73,8 @@ export function QueueInput({
   onReloadPlugins?: () => void;
   /** Agents that do have a command this session lacks (project skills live in their repo). */
   whereElse?: (name: string) => string[];
+  /** "@" offers these agents by name (`self`: the session it is for, left out). */
+  mentions?: { agents: Agent[]; self?: string };
 }) {
   const [pick, setPick] = useState(0);
   const [dismissed, setDismissed] = useState("");
@@ -85,6 +91,25 @@ export function QueueInput({
     if (dismissed && value !== dismissed) setDismissed("");
   }, [value, dismissed]);
 
+  // "@name": the agents, while no command list is open.
+  const [caret, setCaret] = useState(0);
+  const [mentionGone, setMentionGone] = useState("");
+  const at = mentions && !open ? mentionAt(value, caret) : null;
+  const people = at && mentionGone !== value ? matchAgents(mentions!.agents, at.query, mentions!.self) : [];
+  const mentioning = people.length > 0;
+  const [mpick, setMpick] = useState(0);
+  useEffect(() => setMpick(0), [at?.query]);
+  const takeAgent = (a: Agent) => {
+    if (!at) return;
+    const next = insertMention(value, at.start, at.query.length, a.name);
+    onChange(next.value);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(next.caret, next.caret);
+      setCaret(next.caret);
+    });
+  };
+
   const take = (c: QueueCommand) => {
     onChange(`/${c.name} `);
     ref.current?.focus();
@@ -97,8 +122,30 @@ export function QueueInput({
         autoFocus={autoFocus}
         value={value}
         rows={rows ?? (value.includes("\n") ? 3 : 2)}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setCaret(e.target.selectionStart ?? e.target.value.length);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
         onKeyDown={(e) => {
+          if (mentioning) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setMpick((p) => (p + (e.key === "ArrowDown" ? 1 : people.length - 1)) % people.length);
+              return;
+            }
+            if (e.key === "Tab" || (e.key === "Enter" && !e.metaKey)) {
+              e.preventDefault();
+              takeAgent(people[mpick] ?? people[0]);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setMentionGone(value);
+              return;
+            }
+          }
           if (open) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
@@ -155,6 +202,7 @@ export function QueueInput({
           ))}
         </ul>
       )}
+      {mentioning && <MentionList agents={people} pick={mpick} onHover={setMpick} onPick={takeAgent} />}
       {showProblem && (
         <p className="mt-1 text-[10.5px] leading-snug text-red-600 dark:text-red-400">
           {problem}

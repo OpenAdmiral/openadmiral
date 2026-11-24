@@ -10,6 +10,7 @@ import { useHandoffs } from "@/lib/handoffs";
 import { useLifecycle } from "@/lib/lifecycle";
 import { matchShortcut } from "@/lib/shortcuts";
 import { useUiState } from "@/lib/ui";
+import { MentionAgents } from "@/lib/mention";
 import { AgentDetail } from "./AgentDetail";
 import { ConfirmDialog, Notices } from "./Overlays";
 import { RestartTrustDialog } from "./TrustPanel";
@@ -89,6 +90,7 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
 
   return (
     <TooltipProvider>
+    <MentionAgents.Provider value={agents}>
       <FloatSidebar
         here={getCurrentWebviewWindow().label}
         agents={agents}
@@ -166,6 +168,7 @@ export function FloatingAgent({ id, onGrid }: { id: string; /** It took a grid l
         onAgent={addAgent}
       />
       <LinkGate />
+    </MentionAgents.Provider>
     </TooltipProvider>
   );
 }

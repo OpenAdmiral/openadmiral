@@ -5,7 +5,9 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { findLinks } from "@/lib/links";
 import { hostOf, requestOpen } from "@/lib/linkGate";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { matchAgents, MentionAgents, MENTION_CHAR } from "@/lib/mention";
+import { MentionList } from "./MentionList";
 import { RefreshLinearIcon } from "@solar-icons/react";
 import { cn } from "@/lib/utils";
 import { optionComposedChar } from "@/lib/keys";
@@ -50,7 +52,46 @@ type Live = {
   away?: boolean;
   /** Drawn by the GPU (see drawOnGpu). */
   gpu?: boolean;
+  /** An "@name" being typed (lib/mention.ts): what follows the "@", and where the "@" sits. */
+  mention?: { query: string; col: number; row: number } | null;
+  onMention?: (m: { query: string; col: number; row: number } | null) => void;
+  /** The agents list is showing: ↑↓ ↵ Tab Esc go to it, not to Claude Code. */
+  mentionOpen?: boolean;
+  onMentionKey?: (key: string) => void;
 };
+
+/** Follows what is typed for an "@name" (keystrokes only; a paste or any other key ends it). */
+function trackMention(t: Live, data: string) {
+  const before = t.mention;
+  if (data === "@") {
+    const b = t.term.buffer.active;
+    t.mention = { query: "", col: b.cursorX, row: b.cursorY };
+  } else if (t.mention) {
+    if (data === "\x7f") t.mention = t.mention.query ? { ...t.mention, query: t.mention.query.slice(0, -1) } : null;
+    else if (MENTION_CHAR.test(data)) t.mention = { ...t.mention, query: t.mention.query + data };
+    else t.mention = null;
+  }
+  if (before !== t.mention) t.onMention?.(t.mention ?? null);
+}
+
+/** Puts the agent's name in place of what was typed after the "@", and a space. */
+export function pickMention(key: string, name: string) {
+  const t = live.get(key);
+  if (!t?.mention) return;
+  const data = "\x7f".repeat(t.mention.query.length) + name + " ";
+  t.mention = null;
+  t.onMention?.(null);
+  invoke("pty_write", { key, data }).catch(() => {});
+  t.term.focus();
+}
+
+/** Drops the "@name" being followed (Esc on the list): Claude Code's own list stays. */
+export function dropMention(key: string) {
+  const t = live.get(key);
+  if (!t) return;
+  t.mention = null;
+  t.onMention?.(null);
+}
 
 /**
  * Text on the GPU: as HTML, every change in a working agent's screen has the browser shape and
@@ -273,12 +314,24 @@ function create(key: string): Live {
   term.open(el);
   el.style.position = "relative";
   addLinks(term, el);
-  term.onData((data) => invoke("pty_write", { key, data }).catch(() => {}));
+  term.onData((data) => {
+    const t = live.get(key);
+    if (t) trackMention(t, data);
+    invoke("pty_write", { key, data }).catch(() => {});
+  });
   // ⌥ stays Meta for word moves, but a symbol ⌥ composes (Spanish ⌥2 "@") is typed as is.
   term.attachCustomKeyEventHandler((e) => {
+    const t = live.get(key);
+    // The agents list for an "@" takes its keys first.
+    if (t?.mentionOpen && !e.metaKey && !e.ctrlKey && ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(e.key)) {
+      e.preventDefault();
+      if (e.type === "keydown") t.onMentionKey?.(e.key);
+      return false;
+    }
     const ch = optionComposedChar(e);
     if (ch === null) return true;
     e.preventDefault();
+    if (t) trackMention(t, ch);
     invoke("pty_write", { key, data: ch }).catch(() => {});
     return false;
   });
@@ -439,6 +492,23 @@ export function AgentTerminal({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [exited, setExited] = useState(false);
+  // "@name": the agents beside Claude Code's own (files only) list.
+  const [mention, setMention] = useState<{ query: string; col: number; row: number } | null>(null);
+  const mentionAgents = useContext(MentionAgents);
+  const people = mention ? matchAgents(mentionAgents, mention.query, agentKey) : [];
+  const [mpick, setMpick] = useState(0);
+  useEffect(() => setMpick(0), [mention?.query]);
+  useEffect(() => {
+    const t = live.get(agentKey);
+    if (!t) return;
+    t.onMention = setMention;
+    t.mentionOpen = people.length > 0;
+    t.onMentionKey = (k) => {
+      if (k === "ArrowDown" || k === "ArrowUp") setMpick((p) => (p + (k === "ArrowDown" ? 1 : people.length - 1)) % people.length);
+      else if (k === "Escape") dropMention(agentKey);
+      else pickMention(agentKey, (people[mpick] ?? people[0]).name);
+    };
+  });
   const [left, setLeft] = useState(false);
 
   useEffect(() => {
@@ -519,6 +589,25 @@ export function AgentTerminal({
   return (
     <div className={cn("relative min-h-0", className)}>
       <div ref={host} className="absolute inset-0" />
+      {mention && people.length > 0 && (() => {
+        const t = live.get(agentKey);
+        const screen = t?.el.querySelector(".xterm-screen") as HTMLElement | null;
+        if (!t || !screen) return null;
+        const cw = screen.clientWidth / t.term.cols;
+        const ch = screen.clientHeight / t.term.rows;
+        const below = mention.row < t.term.rows / 2;
+        return (
+          <div
+            className="absolute z-20 w-72"
+            style={{
+              left: Math.min(screen.offsetLeft + mention.col * cw, Math.max(0, screen.clientWidth - 288)),
+              ...(below ? { top: screen.offsetTop + (mention.row + 1) * ch + 4 } : { bottom: screen.clientHeight - mention.row * ch + 4 }),
+            }}
+          >
+            <MentionList agents={people} pick={mpick} onHover={setMpick} onPick={(a) => pickMention(agentKey, a.name)} className="mt-0" />
+          </div>
+        );
+      })()}
       {dropping && (
         <div className="pointer-events-none absolute inset-2 z-10 flex items-end justify-center rounded-xl border-2 border-dashed border-brand-500/70 bg-brand-500/10 pb-6">
           <span className="rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white shadow-lg">Drop to paste the path</span>

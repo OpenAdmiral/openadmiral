@@ -12,6 +12,7 @@ import { useLifecycle } from "@/lib/lifecycle";
 import { matchShortcut } from "@/lib/shortcuts";
 import { clearPane, gridState, isPinned, pin, place, previewPane, putAt, relayout, type SplitState } from "@/lib/split";
 import { useUiState } from "@/lib/ui";
+import { MentionAgents } from "@/lib/mention";
 import { AgentDetail } from "./AgentDetail";
 import { WindowPalette } from "./CommandPalette";
 import { FloatSidebar } from "./FloatSidebar";
@@ -164,6 +165,7 @@ export function FloatingGrid({ id }: { id: string }) {
 
   return (
     <TooltipProvider>
+    <MentionAgents.Provider value={agents}>
       <FloatSidebar
         here={getCurrentWebviewWindow().label}
         agents={agents}
@@ -334,6 +336,7 @@ export function FloatingGrid({ id }: { id: string }) {
       <Notices notices={life.notices} />
       <WindowPalette agents={agents} artifacts={artifacts} queues={queues} onAgent={openHere} />
       <LinkGate />
+    </MentionAgents.Provider>
     </TooltipProvider>
   );
 }

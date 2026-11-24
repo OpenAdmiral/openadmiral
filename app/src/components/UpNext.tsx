@@ -266,6 +266,7 @@ function Composer({ agent, agents, commands, onAdd }: { agent: Agent; agents: Ag
         placeholder={`Queue a prompt or /command for ${agent.name}…`}
         onReloadPlugins={agent.attachable ? () => typeIntoTerminal(agent.id, "/reload-plugins") : undefined}
         whereElse={(name) => others.filter((a) => a.session?.queueCommands?.some((c) => c.name === name)).map((a) => a.name)}
+        mentions={{ agents, self: agent.id }}
       />
       {picking === "after" && (
         <div className="mt-1.5 space-y-1.5 rounded-lg border border-line bg-canvas p-2 text-xs">

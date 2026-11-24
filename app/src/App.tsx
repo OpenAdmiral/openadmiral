@@ -50,6 +50,7 @@ import { isFloatableView, VIEW_TITLE, viewFloatId, type FloatableView } from "@/
 import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "@/components/Split";
 import type { OpenHow } from "@/components/Sidebar";
 import { useWhere, WhereContext } from "@/lib/where";
+import { MentionAgents } from "@/lib/mention";
 import { setTerminalAway, setTerminalScale } from "@/components/Terminal";
 import { clearPane, isPinned, pin, place, previewPane, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
 
@@ -675,6 +676,7 @@ export default function App() {
   return (
     <UnderwayContext.Provider value={underway}>
     <WhereContext.Provider value={where}>
+    <MentionAgents.Provider value={agents}>
     <TooltipProvider>
     <div className="flex h-full">
       {/* The sidebar's width animates between full and rail; the views refit once it settles. */}
@@ -876,6 +878,7 @@ export default function App() {
       <NewAgentSheet open={!!sheet} initialCwd={sheet ? sheet.cwd : undefined} onClose={() => setSheet(false)} agents={agents} onCreated={(shortId) => shortId && setOpenWhenListed({ shortId, at: Date.now() })} />
     </div>
     </TooltipProvider>
+    </MentionAgents.Provider>
     </WhereContext.Provider>
     </UnderwayContext.Provider>
   );
