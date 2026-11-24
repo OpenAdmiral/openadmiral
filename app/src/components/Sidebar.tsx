@@ -250,6 +250,16 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
     e.stopPropagation();
     openAgentMenu(a, actions, [...moveEntries(g.space ?? "", (t) => spaces.placeAgents(g.key, [agentKeyOf(a)], t), "New project"), { text: "Reset Order", action: onResetOrder }]);
   };
+  // A folder shown as its one agent: the agent's menu, and the folder's "New Agent in …".
+  const soloMenu = (e: React.MouseEvent, a: Agent, g: Group) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openAgentMenu(a, actions, [
+      { text: `New Agent in ${g.label}`, action: () => onNew(g.key) },
+      ...moveEntries(g.space ?? "", (t) => moveGroup(g, t), g.label),
+      { text: "Reset Order", action: onResetOrder },
+    ]);
+  };
   const spaceMenu = (e: React.MouseEvent, s: Space) => {
     e.preventDefault();
     e.stopPropagation();
@@ -262,7 +272,23 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
   };
   const suggestion = spaces.suggestions[0];
 
-  const renderGroup = (g: Group, inside?: Space, prefix?: string) => (
+  const renderGroup = (g: Group, inside?: Space, prefix?: string) =>
+    // One agent in the folder: its row alone, in the folder's color; it drags as the folder did.
+    g.agents.length === 1 ? (
+      <SoloGroup
+        key={slotOf(g)}
+        group={g}
+        nested={!!inside}
+        still={still}
+        n={numbers.get(g.agents[0].id)!}
+        queued={pending(queues[g.agents[0].id]).length}
+        request={g.agents[0].cli ? requests[g.agents[0].id] : undefined}
+        selected={selectedIds ? selectedIds.includes(g.agents[0].id) : view?.kind === "agent" && view.id === g.agents[0].id}
+        onSelect={(e) => onSelect({ kind: "agent", id: g.agents[0].id }, openHow(e))}
+        onMenu={(e) => soloMenu(e, g.agents[0], g)}
+        editor={renaming?.id === g.agents[0].id ? <NameEditor value={g.agents[0].name} onSave={(name) => renaming.save(g.agents[0], name)} onCancel={renaming.cancel} className="text-sm" /> : undefined}
+      />
+    ) : (
     <SortableGroup
       key={slotOf(g)}
       group={g}
@@ -292,7 +318,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         ))}
       </SortableContext>
     </SortableGroup>
-  );
+    );
 
   // ⌘1–9 count agents in the order drawn.
   const recent = sort?.mode === "recent";
@@ -485,7 +511,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
               </div>
             ) : activeGroup ? (
               <div className="rounded-xl bg-canvas/95 px-1 py-1 shadow-xl ring-1 ring-line-strong backdrop-blur dark:bg-[#1d2026]/95">
-                <GroupHeader group={activeGroup} lifted />
+                {activeGroup.agents.length > 1 && <GroupHeader group={activeGroup} lifted />}
                 {activeGroup.agents.map((a) => (
                   <AgentRow key={a.id} agent={a} n={numbers.get(a.id)!} />
                 ))}
@@ -741,6 +767,39 @@ function SortableGroup({ group, label, nested, still, folded, onFold, onNew, onM
           {children}
         </div>
       )}
+    </section>
+  );
+}
+
+/** A folder with one agent: the agent's row, the folder's color on its left edge, its name beside the agent's when they differ. */
+function SoloGroup({ group, nested, still, n, queued, request, selected, onSelect, onMenu, editor }: { group: Group; nested?: boolean; still?: boolean; n: number; queued: number; request?: AdmiralRequest; selected: boolean; onSelect: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; editor?: React.ReactNode }) {
+  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: pid(slotOf(group)) });
+  const agent = group.agents[0];
+  const row = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (selected) row.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selected]);
+  const folder = projectLabel(group.label);
+  return (
+    <section
+      ref={(el) => {
+        setNodeRef(el);
+        row.current = el;
+      }}
+      onContextMenu={onMenu}
+      style={{ transform: still ? undefined : CSS.Translate.toString(transform), transition }}
+      className={cn(nested ? "mt-0.5 first:mt-0" : "mt-1 first:mt-0", isDragging && DROP_SLOT)}
+    >
+      <div className="border-l-2 pl-1" style={{ borderColor: `color-mix(in srgb, ${projectColor(group.label)} 70%, transparent)` }}>
+        {editor ? (
+          <div className="flex items-center gap-2.5 rounded-lg bg-canvas px-2.5 py-2 ring-1 ring-line-strong dark:bg-white/[0.07]">
+            <StatusIcon status={agent.status} />
+            {editor}
+          </div>
+        ) : (
+          <AgentRow agent={agent} n={n} queued={queued} request={request} selected={selected} onSelect={onSelect} handle={{ ...attributes, ...listeners }} folder={folder !== agent.name ? folder : undefined} />
+        )}
+      </div>
     </section>
   );
 }
@@ -1191,11 +1250,14 @@ function AgentRow({
   handle,
   lifted,
   recent,
+  folder,
 }: {
   agent: Agent;
   n: number;
   queued?: number;
   request?: AdmiralRequest;
+  /** Its folder's name, when the folder is shown as this row alone and is called otherwise. */
+  folder?: string;
   selected?: boolean;
   onSelect?: (e?: React.MouseEvent) => void;
   handle?: HTMLAttributes<HTMLButtonElement>;
@@ -1207,7 +1269,7 @@ function AgentRow({
   const elsewhere = useElsewhere(a.id);
   const compact = useContext(CompactRows);
   const wait = a.status === "waiting" ? waitingLabel(a) : null;
-  if (compact) return <CompactRow agent={a} n={n} queued={queued} selected={selected} onSelect={onSelect} handle={handle} lifted={lifted} elsewhere={elsewhere} wait={wait} recent={recent} />;
+  if (compact) return <CompactRow agent={a} n={n} queued={queued} selected={selected} onSelect={onSelect} handle={handle} lifted={lifted} elsewhere={elsewhere} wait={wait} recent={recent} folder={folder} />;
   return (
     <button
       {...handle}
@@ -1239,6 +1301,7 @@ function AgentRow({
         <span className="flex-1 truncate text-sm font-semibold text-ink">
           {a.name}
           {a.twin && <span className="ml-1.5 font-mono text-[11px] font-normal text-ink-3">{a.twin}</span>}
+          {folder && <span className="ml-1.5 text-[11px] font-normal text-ink-3">{folder}</span>}
         </span>
         {elsewhere && <ElsewhereMark where={elsewhere} />}
         {queued > 0 && (
@@ -1352,10 +1415,12 @@ function CompactRow({
   elsewhere,
   wait,
   recent,
+  folder,
 }: {
   agent: Agent;
   n: number;
   queued?: number;
+  folder?: string;
   selected?: boolean;
   onSelect?: (e?: React.MouseEvent) => void;
   handle?: HTMLAttributes<HTMLButtonElement>;
@@ -1388,7 +1453,7 @@ function CompactRow({
       </span>
       <span className="relative min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
         {a.name}
-        {recent && <span className="ml-1.5 text-[11px] font-normal text-ink-3">{projectLabel(a.project)}</span>}
+        {(recent || folder) && <span className="ml-1.5 text-[11px] font-normal text-ink-3">{folder ?? projectLabel(a.project)}</span>}
       </span>
       {elsewhere && <ElsewhereMark where={elsewhere} className="relative" />}
       {wait ? (
