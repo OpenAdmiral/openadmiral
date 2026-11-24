@@ -14,12 +14,26 @@ export const useElsewhere = (id: string) => useContext(WhereContext)[id];
 export function useAgentWindows() {
   const [map, setMap] = useState<Record<string, string>>({});
   useEffect(() => {
-    invoke<Record<string, string>>("agent_windows").then(setMap, () => {});
+    // The event can come before this window listens (windows restored at start): ask again
+    // when the window comes forward and every few seconds.
+    const ask = () => invoke<Record<string, string>>("agent_windows").then((m) => setMap((old) => (same(old, m) ? old : m)), () => {});
+    void ask();
     const off = listen<Record<string, string>>("openadmiral://agent-windows", (e) => setMap(e.payload));
-    return () => void off.then((f) => f());
+    const t = setInterval(() => !document.hidden && void ask(), 4000);
+    window.addEventListener("focus", ask);
+    return () => {
+      void off.then((f) => f());
+      clearInterval(t);
+      window.removeEventListener("focus", ask);
+    };
   }, []);
   return map;
 }
+
+const same = (a: Record<string, string>, b: Record<string, string>) => {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+};
 
 /** The marks for this window (`here`: its label), given the main window's panes. */
 export function useWhere(here: string, mainPanes: (string | null)[] | undefined) {

@@ -508,9 +508,18 @@ export default function App() {
   const [floats, setFloats] = useState<string[]>([]);
   const floatsBefore = useRef<string[]>([]);
   useEffect(() => {
-    invoke<string[]>("floats").then(setFloats, () => {});
+    // The event can come before this window listens (windows restored at start, a floating
+    // window's grid reporting its panes): ask again on focus and every few seconds.
+    const ask = () => invoke<string[]>("floats").then((f) => setFloats((old) => (old.length === f.length && old.every((x, i) => x === f[i]) ? old : f)), () => {});
+    void ask();
     const off = listen<string[]>("openadmiral://floats", (e) => setFloats(e.payload));
-    return () => void off.then((f) => f());
+    const t = setInterval(() => !document.hidden && void ask(), 4000);
+    window.addEventListener("focus", ask);
+    return () => {
+      void off.then((f) => f());
+      clearInterval(t);
+      window.removeEventListener("focus", ask);
+    };
   }, []);
   useEffect(() => {
     for (const id of floats) setTerminalAway(id, true);
