@@ -38,7 +38,6 @@ import { matchShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { ShortcutsSheet } from "@/components/ShortcutsSheet";
 import { QueueView } from "@/components/QueueView";
 import { pending, useQueueJanitor, type SchedulerEvent } from "@/lib/queue";
-import { isTimed } from "@/lib/schedule";
 import { UnderwayContext, useUnderway } from "@/lib/underway";
 import { useStarPrompt } from "@/lib/star";
 import { welcomeDecision } from "@/lib/onboarding";
@@ -52,7 +51,7 @@ import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys,
 import type { OpenHow } from "@/components/Sidebar";
 import { useWhere, WhereContext } from "@/lib/where";
 import { setTerminalAway, setTerminalScale } from "@/components/Terminal";
-import { clearPane, isPinned, pin, place, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
+import { clearPane, isPinned, pin, place, previewPane, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
 
 export default function App() {
   const { agents: rawAgents, rateLimits, now, cliReady, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral();
@@ -227,7 +226,8 @@ export default function App() {
   }, [artifacts, loaded]);
   // Up next: sent one-shots leave their files; queues follow a session's new id.
   useQueueJanitor(queues, superseded);
-  const scheduledCount = Object.values(queues).reduce((n, e) => n + pending(e).filter(isTimed).length, 0);
+  // Up next's count, the same everywhere: every item that has not run yet (timed or not).
+  const scheduledCount = Object.values(queues).reduce((n, e) => n + pending(e).length, 0);
   // A newer version (the updater checks at launch, every 6 h and from Help → Check for Updates…).
   const [update, setUpdate] = useState<{ version: string; installing: boolean } | null>(null);
   useEffect(() => {
@@ -626,7 +626,7 @@ export default function App() {
     />
   );
   /** An agent's view: on its own, as one pane of the split, or just its inspector beside them. */
-  const detail = (a: Agent, extra: { key?: string; part?: "all" | "main" | "inspector"; pane?: { active: boolean; onClose?: () => void; pin?: { pinned: boolean; toggle: () => void } }; dense?: boolean }) => (
+  const detail = (a: Agent, extra: { key?: string; part?: "all" | "main" | "inspector"; pane?: { active: boolean; onClose?: () => void; pin?: { pinned: boolean; preview?: boolean; toggle: () => void } }; dense?: boolean }) => (
     <AgentDetail
                 agent={a}
                 now={now}
@@ -722,7 +722,8 @@ export default function App() {
         onResetOrder={order.reset}
         actions={life.actions}
         onClearEnded={() => life.clearEnded(agents)}
-        todayCost={costs?.today}
+        // Today not read yet while sessions spend: no "$0.00" beside them.
+        todayCost={costs && !(costs.today === 0 && agents.some((a) => a.status !== "ended" && (a.session?.costUsd ?? 0) > 0)) ? costs.today : undefined}
         onSelect={selectView}
         onNew={(cwd) => setSheet({ cwd })}
         renaming={rename.editing ? { id: rename.editing, save: rename.commit, cancel: rename.cancel } : undefined}
@@ -813,7 +814,7 @@ export default function App() {
                             pane: {
                               active: isActive,
                               onClose: () => ui.setSplit((s) => clearPane(s ?? SINGLE, i)),
-                              pin: { pinned: isPinned(split, i), toggle: () => ui.setSplit((s) => pin(s ?? SINGLE, i, !isPinned(s ?? SINGLE, i))) },
+                              pin: { pinned: isPinned(split, i), preview: previewPane(split) === i, toggle: () => ui.setSplit((s) => pin(s ?? SINGLE, i, !isPinned(s ?? SINGLE, i))) },
                             },
                           })}
                         </div>

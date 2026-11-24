@@ -233,3 +233,7 @@ main[data-rail] > div > div > header:first-child { padding-left: 64px; }
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
 }
 .term-link-chip svg { width: 11px; height: 11px; }
+
+/* The ⌘1–9 numbers in the sidebar: shown while ⌘ is held (main.tsx sets data-cmd). */
+.cmd-hint { opacity: 0; transition: opacity 120ms; }
+html[data-cmd] .cmd-hint { opacity: 1; }

@@ -99,7 +99,7 @@ export function CostsView({ costs, range, onRange, fetchedAt, loading, error, on
           <div className="mt-24 text-center text-sm text-ink-3">{loading ? "Reading usage with ccusage…" : "No usage data yet."}</div>
         ) : (
           <>
-            <Kpis costs={costs} rateLimits={rateLimits} />
+            <Kpis costs={costs} rateLimits={rateLimits} liveCost={liveCost} />
 
             {retention.days !== null && <RetentionControl retention={retention.days} needed={neededDays} onSet={retention.set} />}
 
@@ -297,9 +297,11 @@ function RetentionControl({ retention, needed, onSet }: { retention: number; nee
   );
 }
 
-function Kpis({ costs, rateLimits }: { costs: Costs; rateLimits: Props["rateLimits"] }) {
+function Kpis({ costs, rateLimits, liveCost }: { costs: Costs; rateLimits: Props["rateLimits"]; liveCost: number }) {
+  // ccusage has not read today's logs yet while sessions are already spending: not $0.00.
+  const behind = costs.today === 0 && liveCost > 0;
   const tiles: { label: string; value: string; note?: string }[] = [
-    { label: "Today", value: money(costs.today) },
+    { label: "Today", value: behind ? "—" : money(costs.today), note: behind ? "not in the report yet" : undefined },
     { label: "Last 7 days", value: money(costs.last7) },
     { label: "This month", value: money(costs.month), note: `on pace for ${money(costs.monthProjection)}` },
     { label: "Daily average", value: money(costs.dailyAvg), note: costs.allTime ? "all time" : `last ${costs.rangeDays} days` },
@@ -551,6 +553,13 @@ function ProjectTable({ costs, colors, filter, onFilter, live, onJump }: { costs
           </tr>
         </thead>
         <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={9} className="px-5 py-6 text-center text-xs text-ink-3">
+                No usage in this range yet: ccusage reads Claude Code's logs, and these fill in as sessions run.
+              </td>
+            </tr>
+          )}
           {rows.map((p) => {
             const share = costs.rangeTotal > 0 ? (p.inRange / costs.rangeTotal) * 100 : 0;
             const agents = live.filter((a) => a.project === p.name);

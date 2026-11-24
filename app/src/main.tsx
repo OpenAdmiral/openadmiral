@@ -21,6 +21,12 @@ window.addEventListener("unhandledrejection", (e) => {
 // Windows draws no vibrancy behind the window: the page paints its own (index.css).
 if (/Windows/.test(navigator.userAgent)) document.documentElement.toggleAttribute("data-opaque", true);
 
+// ⌘ held: the sidebar shows its ⌘1–9 numbers (index.css .cmd-hint).
+const markCmd = (e: KeyboardEvent) => document.documentElement.toggleAttribute("data-cmd", e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey);
+window.addEventListener("keydown", markCmd, true);
+window.addEventListener("keyup", markCmd, true);
+window.addEventListener("blur", () => document.documentElement.toggleAttribute("data-cmd", false));
+
 const markHidden = () => document.documentElement.toggleAttribute("data-hidden", document.hidden);
 document.addEventListener("visibilitychange", markHidden);
 markHidden();

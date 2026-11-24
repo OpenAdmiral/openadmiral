@@ -10,7 +10,7 @@ import { parseFocus } from "@/lib/focus";
 import { useHandoffs } from "@/lib/handoffs";
 import { useLifecycle } from "@/lib/lifecycle";
 import { matchShortcut } from "@/lib/shortcuts";
-import { clearPane, gridState, isPinned, pin, place, putAt, relayout, type SplitState } from "@/lib/split";
+import { clearPane, gridState, isPinned, pin, place, previewPane, putAt, relayout, type SplitState } from "@/lib/split";
 import { useUiState } from "@/lib/ui";
 import { AgentDetail } from "./AgentDetail";
 import { WindowPalette } from "./CommandPalette";
@@ -246,7 +246,7 @@ export function FloatingGrid({ id }: { id: string }) {
                       artifactFocus={artifactFocus?.sessionId === a.id ? artifactFocus : undefined}
                       seen={seen}
                       pluginInstalled={pluginInstalled}
-                      pane={{ active, onClose: () => update((g) => clearPane(g, i)), pin: { pinned: isPinned(grid, i), toggle: () => update((g) => pin(g, i, !isPinned(g, i))) } }}
+                      pane={{ active, onClose: () => update((g) => clearPane(g, i)), pin: { pinned: isPinned(grid, i), preview: previewPane(grid) === i, toggle: () => update((g) => pin(g, i, !isPinned(g, i))) } }}
                       part="main"
                       dense={dense}
                       textScale={textScale}

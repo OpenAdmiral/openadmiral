@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearPane, pin, place, putAt, relayout, show, SINGLE, type SplitState } from "./split";
+import { clearPane, pin, place, previewPane, putAt, relayout, show, SINGLE, type SplitState } from "./split";
 
 describe("split panes", () => {
   it("puts a picked agent in the active pane, or focuses the pane that has it", () => {
@@ -42,5 +42,15 @@ describe("place: a click never replaces a kept pane", () => {
   it("lets a pane go and keeps it again", () => {
     expect(pin(base, 1).pinned).toEqual([true, true, true]);
     expect(clearPane(base, 0)).toMatchObject({ panes: [null, "b", "c"], pinned: [false, false, true] });
+  });
+});
+
+describe("previewPane", () => {
+  it("marks only the pane a click would replace", () => {
+    const s: SplitState = { layout: "3v", panes: ["a", "b", "c"], active: 0, pinned: [true, false, false] };
+    expect(previewPane(s)).toBe(1);
+    expect(previewPane({ ...s, active: 2 })).toBe(2);
+    expect(previewPane({ ...s, panes: ["a", null, "c"] })).toBe(-1);
+    expect(previewPane({ ...s, pinned: [true, true, true] })).toBe(-1);
   });
 });

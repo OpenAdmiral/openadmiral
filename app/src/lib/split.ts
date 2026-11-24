@@ -70,6 +70,13 @@ export function place(s: SplitState, id: string): SplitState | null {
   return { ...s, panes, active: i, pinned: withPin(s, i, false) };
 }
 
+/** The pane the next click on an agent would replace (no empty pane left), or -1. */
+export function previewPane(s: SplitState): number {
+  if (s.panes.length === 1 || s.panes.includes(null)) return -1;
+  if (!isPinned(s, s.active)) return s.active;
+  return s.panes.findIndex((_, i) => !isPinned(s, i));
+}
+
 /** The agent picked goes where `place` puts it, or the active pane when every pane is kept. */
 export function show(s: SplitState, id: string): SplitState {
   return place(s, id) ?? putAt(s, s.active, id);

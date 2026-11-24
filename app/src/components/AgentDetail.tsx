@@ -5,7 +5,6 @@ import {
   CheckCircleLinearIcon,
   CloseCircleLinearIcon,
   CpuLinearIcon,
-  DollarLinearIcon,
   FolderLinearIcon,
   GalleryLinearIcon,
   CodeSquareLinearIcon,
@@ -97,7 +96,7 @@ type Props = {
    * One of several panes (the chat area split): only the active one takes the keys and the
    * keyboard focus; the header is tighter; `onClose` empties the pane.
    */
-  pane?: { active: boolean; onClose?: () => void; /** A pane of a grid: kept, or the preview a click replaces (its name in italics). */ pin?: { pinned: boolean; toggle: () => void } };
+  pane?: { active: boolean; onClose?: () => void; /** A pane of a grid: kept, or the preview a click replaces (its name in italics). */ pin?: { pinned: boolean; preview?: boolean; toggle: () => void } };
   /** What to draw: everything, the agent without its inspector (a pane), or only the inspector (beside the panes). */
   part?: "all" | "main" | "inspector";
   /** The layout and text size control, in the header. */
@@ -510,7 +509,7 @@ function Header({
   viewMenu?: React.ReactNode;
   viewMenuInPane?: boolean;
   onClosePane?: () => void;
-  pin?: { pinned: boolean; toggle: () => void };
+  pin?: { pinned: boolean; preview?: boolean; toggle: () => void };
 }) {
   const s = agent.session;
   const ctx = s?.context;
@@ -549,7 +548,7 @@ function Header({
           <NameEditor value={agent.name} onSave={(name) => renaming.save(agent, name)} onCancel={renaming.cancel} className="max-w-sm text-xl tracking-tight" />
         ) : (
           // The name fills a pane's header: it has to move the window too. "deep": its twin tag as well.
-          <h1 data-tauri-drag-region="deep" className={cn("truncate font-semibold tracking-tight", compact ? "text-[15px]" : "text-xl", compact && "min-w-0 flex-1", active ? "text-ink" : "text-ink-2", pin && !pin.pinned && "font-medium italic")}>
+          <h1 data-tauri-drag-region="deep" className={cn("truncate font-semibold tracking-tight", compact ? "text-[15px]" : "max-w-[60%] shrink-0 text-xl", compact && "min-w-0 flex-1", active ? "text-ink" : "text-ink-2", pin?.preview && "font-medium italic")}>
             {agent.name}
             {agent.twin && <span className="ml-2 font-mono text-sm font-normal text-ink-3">{agent.twin}</span>}
           </h1>
@@ -570,7 +569,7 @@ function Header({
           </span>
         )}
         {agent.status === "working" && s?.turn && !compact && (
-          <span className="truncate text-sm text-ink-3">· {ago(s.turn.startedAt, now)} on “{s.turn.prompt.slice(0, 80)}”</span>
+          <span className="min-w-0 truncate text-sm text-ink-3">· {ago(s.turn.startedAt, now)} on “{s.turn.prompt.slice(0, 80)}”</span>
         )}
         {!compact && <span className="flex-1" />}
         {dense && used !== undefined && (
@@ -634,14 +633,14 @@ function Header({
           </Tip>
         )}
         {pin && (
-          <Tip side="bottom" content={<TipLabel label={pin.pinned ? "Kept · click to let it go" : "Preview: a click replaces it · click to keep"} />}>
+          <Tip side="bottom" content={<TipLabel label={pin.pinned ? "Kept · click to let it go" : pin.preview ? "Preview: the next click replaces it · click to keep" : "Click to keep it"} />}>
             <button
               onClick={pin.toggle}
               aria-label={pin.pinned ? "Let this pane go" : "Keep this pane"}
               aria-pressed={pin.pinned}
               className={cn(
                 "inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-all duration-200 hover:bg-line hover:text-ink focus:outline-none focus:ring-2 focus:ring-brand-500",
-                pin.pinned ? "text-ink-3 @max-[300px]:hidden @max-[300px]:group-hover/pane:inline-flex" : "text-brand-600 dark:text-brand-400",
+                pin.preview ? "text-brand-600 dark:text-brand-400" : "text-ink-3 @max-[300px]:hidden @max-[300px]:group-hover/pane:inline-flex",
               )}
             >
               {pin.pinned ? <PinBoldIcon size={15} /> : <PinLinearIcon size={15} />}
@@ -743,12 +742,10 @@ function Header({
         {s?.costUsd !== undefined &&
           (costCmd ? (
             <Tip side="bottom" content={<TipLabel label={`Usage and limits: types ${costCmd}`} />}>
-              <Chip icon={<DollarLinearIcon size={13} />} onClick={() => cmd.fill(costCmd)}>
-                {usd(s.costUsd).replace("$", "")}
-              </Chip>
+              <Chip onClick={() => cmd.fill(costCmd)}>{usd(s.costUsd)}</Chip>
             </Tip>
           ) : (
-            <Chip icon={<DollarLinearIcon size={13} />}>{usd(s.costUsd).replace("$", "")}</Chip>
+            <Chip>{usd(s.costUsd)}</Chip>
           ))}
         {/* Only the exception is worth a chip: a session running outside OpenAdmiral
             (an editor, a terminal window); one in OpenAdmiral is the normal case. */}
@@ -819,7 +816,7 @@ function Header({
                 remote.kind === "connected" && "border-brand-600 bg-brand-600 text-white hover:border-brand-700 hover:bg-brand-700 hover:text-white",
               )}
             >
-              {remote.kind === "connected" ? `RC · ${remote.clients}` : "RC"}
+              {remote.kind === "connected" ? `Remote · ${remote.clients}` : "Remote"}
             </Chip>
           </Tip>
         )}

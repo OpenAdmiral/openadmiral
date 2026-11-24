@@ -108,8 +108,8 @@ function Two({ dir, ratio, even = 0.5, onRatio, first, second }: { dir: "row" | 
 type GridLayout = Exclude<SplitLayout, "3v" | "3h" | "c112" | "c122" | "c222">;
 
 /** A small drawing of a layout: its panes as rounded blocks. */
-export function LayoutGlyph({ layout, className }: { layout: SplitLayout; className?: string }) {
-  const cell = "rounded-[2px] bg-current";
+export function LayoutGlyph({ layout, className, outline }: { layout: SplitLayout; className?: string; /** Drawn as outlines (the header button): solid, one pane read as a stop button. */ outline?: boolean }) {
+  const cell = outline ? "rounded-[2px] border-[1.5px] border-current" : "rounded-[2px] bg-current";
   const grid: Record<GridLayout, ReactNode> = {
     "1": <span className={cn(cell, "col-span-2 row-span-2")} />,
     "2v": (
@@ -211,7 +211,7 @@ export function ViewMenu({
   }, [open]);
   return (
     <div ref={ref} className="relative">
-      <Tip side="bottom" content={open ? null : <TipLabel label="Layout and text size" kbd="⌘\" />}>
+      <Tip side="bottom" content={open ? null : <TipLabel label="Layout: split into panes, and text size" kbd="⌘\" />}>
         <button
           onClick={() => setOpen((o) => !o)}
           aria-label="Layout and text size"
@@ -220,7 +220,7 @@ export function ViewMenu({
             open && "bg-line text-ink",
           )}
         >
-          <LayoutGlyph layout={layout} className="opacity-80" />
+          <LayoutGlyph layout={layout} outline className="size-[17px]" />
         </button>
       </Tip>
       <AnimatePresence>

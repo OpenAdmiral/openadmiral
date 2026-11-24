@@ -84,7 +84,7 @@ export function QueueView({ queues, agents, now, onJump, onError }: Props) {
         <h1 className="text-xl font-semibold tracking-tight text-ink">Up next</h1>
         <Info tip="Everything queued for every agent: prompts and slash commands, scheduled or waiting on a condition. Add items from an agent's Up next block." align="left" />
         <span className="text-sm text-ink-3 tabular">
-          {rows.length} queued{scheduledCount > 0 && ` · ${scheduledCount} scheduled`}
+          {rows.length} pending{scheduledCount > 0 && ` · ${scheduledCount} at a time`}
         </span>
         <select
           value={filter}

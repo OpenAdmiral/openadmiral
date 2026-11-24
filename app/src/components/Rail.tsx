@@ -6,7 +6,7 @@ import { popupMenu } from "@/lib/menu";
 import type { FloatableView } from "./FloatingView";
 import { openHow, SpaceTile, useFolded, type OpenHow } from "./Sidebar";
 import { listMenus, type AgentActions } from "@/lib/lifecycle";
-import { cn } from "@/lib/utils";
+import { cn, projectColor } from "@/lib/utils";
 import { StatusIcon } from "./StatusIcon";
 import type { View } from "./Sidebar";
 import { AgentTip, Tip, TipLabel } from "./Tooltip";
@@ -130,9 +130,20 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
                         aria-label={a.name}
                         onClick={(e) => onSelect({ kind: "agent", id: a.id }, openHow(e))}
                         onContextMenu={(e) => menus.agent(e, a)}
-                        className={cn("relative flex h-6 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-line", selected && "bg-line-strong")}
+                        className={cn(
+                          "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-[10.5px] font-semibold tracking-tight transition-colors hover:brightness-125",
+                          selected ? "ring-2 ring-brand-500" : "",
+                          a.status === "ended" && "opacity-55",
+                        )}
+                        style={{ background: `color-mix(in srgb, ${projectColor(a.project)} 22%, transparent)`, color: `color-mix(in srgb, ${projectColor(a.project)} 70%, var(--color-ink))` }}
                       >
-                        <StatusIcon status={a.status} tip={false} />
+                        {initials(a.name)}
+                        {/* Its state in the corner: what tells agents apart at a glance is their names. */}
+                        {(a.status === "waiting" || a.status === "working") && (
+                          <span className="absolute -right-1 -bottom-1 flex rounded-full bg-sidebar p-px">
+                            <StatusIcon status={a.status} size={11} tip={false} />
+                          </span>
+                        )}
                         {elsewhere && (
                           <span
                             title={elsewhere === "main" ? "In the main window" : "In another window"}
@@ -167,4 +178,12 @@ export function Rail({ groups, tree, onFloatView, view, onSelect, onExpand, onSh
       </Tip>
     </aside>
   );
+}
+
+/** Two letters for an agent: its first two words' initials, or the first two letters of one word. */
+export function initials(name: string) {
+  const words = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+  if (words.length === 0) return "?";
+  const two = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2);
+  return two.toUpperCase();
 }

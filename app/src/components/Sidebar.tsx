@@ -17,12 +17,12 @@ import {
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon, WindowFrameLinearIcon } from "@solar-icons/react";
+import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon, WindowFrameLinearIcon, ListLinearIcon, ListCollapseMinimalisticLinearIcon } from "@solar-icons/react";
 import { useElsewhere, type Elsewhere } from "@/lib/where";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState, type HTMLAttributes } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type HTMLAttributes } from "react";
 import { money } from "@/lib/costs";
 import { agentKeyOf, prefixName, slotOf, SPACE_COLORS, spaceKey, type Group, type Node as TreeNode, type Space, type Spaces } from "@/lib/order";
 import { popupMenu, type MenuEntry } from "@/lib/menu";
@@ -70,7 +70,7 @@ type Props = {
   requests: Record<string, AdmiralRequest>;
   onCollapse: () => void;
   onShortcuts: () => void;
-  /** Scheduled Up next items across agents (the nav badge). */
+  /** Up next items not run yet across agents (the nav badge). */
   scheduledCount?: number;
   /** A newer version of OpenAdmiral, offered by the updater. */
   update?: { version: string; installing: boolean; install: () => void };
@@ -122,6 +122,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
   pluginBehind,
   unplugged,
   sort }: Props) {
+  const [compactRows, toggleCompact] = useCompactRows();
   const newArtifacts = Object.values(unseen).reduce((n, x) => n + x, 0);
   // Stale ones (agents gone, quiet for a day) do not count: nobody is waiting on them.
   const [active, setActive] = useState<string | null>(null);
@@ -334,7 +335,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         <NavItem active={view?.kind === "agents"} onClick={() => onSelect({ kind: "agents" })} onFloat={() => onFloatView("agents")} icon={StructureLinearIcon} label="Agents" kbd="⌘E" />
         <NavItem active={view?.kind === "queue"} onClick={() => onSelect({ kind: "queue" })} onFloat={() => onFloatView("queue")} icon={PlaylistMinimalisticLinearIcon} label="Up next" kbd="⌘J">
           {scheduledCount > 0 && (
-            <span title={`${scheduledCount} scheduled`} className="rounded-full bg-brand-500/15 px-1.5 text-[10px] font-semibold leading-4 text-brand-700 tabular dark:text-brand-300">
+            <span title={`${scheduledCount} pending`} className="rounded-full bg-brand-500/15 px-1.5 text-[10px] font-semibold leading-4 text-brand-700 tabular dark:text-brand-300">
               {scheduledCount}
             </span>
           )}
@@ -352,6 +353,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
       </nav>
       )}
 
+      <CompactRows.Provider value={compactRows}>
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-4" onContextMenu={menus.empty}>
         {groups.length > 0 && sort && (
           <div className="mb-2 flex items-center justify-between px-1.5">
@@ -367,6 +369,16 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
                 </button>
               </Tip>
             )}
+            <Tip side="bottom" content={<TipLabel label={compactRows ? "Show agents in full" : "One line per agent"} />}>
+              <button
+                onClick={toggleCompact}
+                aria-label={compactRows ? "Show agents in full" : "One line per agent"}
+                aria-pressed={compactRows}
+                className={cn("mr-1 inline-flex size-6 items-center justify-center rounded-md transition-colors hover:bg-line-strong hover:text-ink", compactRows ? "text-ink" : "text-ink-3")}
+              >
+                {compactRows ? <ListLinearIcon size={14} /> : <ListCollapseMinimalisticLinearIcon size={14} />}
+              </button>
+            </Tip>
             <div className="flex rounded-md bg-line p-0.5 text-[11px]" role="radiogroup" aria-label="Order the agents">
               {(["order", "recent"] as const).map((m) => (
                 <button
@@ -487,6 +499,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         </DndContext>
         )}
       </div>
+      </CompactRows.Provider>
 
       {!lite && (
       <footer className="shrink-0 border-t border-line px-5 pt-3.5 pb-2.5">
@@ -495,7 +508,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
             <div className="font-semibold text-ink">
               {unplugged.count === 1 ? "1 session isn't" : `${unplugged.count} sessions aren't`} connected to OpenAdmiral
             </div>
-            <div className="mt-0.5 text-ink-3">{unplugged.installed ? "They need /reload-plugins." : "They need the OpenAdmiral plugin."}</div>
+            <div className="mt-0.5 text-ink-3">{unplugged.count === 1 ? "It needs" : "They need"} {unplugged.installed ? "/reload-plugins." : "the OpenAdmiral plugin."}</div>
             <button onClick={unplugged.open} className="mt-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
               How to connect
             </button>
@@ -531,7 +544,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
   );
 }
 
-const LIMIT_SHORT: Record<string, string> = { five_hour: "5h", seven_day: "wk", seven_day_opus: "opus" };
+const LIMIT_SHORT: Record<string, string> = { five_hour: "5h", seven_day: "week", seven_day_opus: "opus" };
 
 /**
  * Today's cost, the plan and the links, folded into one line that unfolds upwards,
@@ -1192,6 +1205,9 @@ function AgentRow({
 }) {
   const ctx = contextUsed(a.session?.context);
   const elsewhere = useElsewhere(a.id);
+  const compact = useContext(CompactRows);
+  const wait = a.status === "waiting" ? waitingLabel(a) : null;
+  if (compact) return <CompactRow agent={a} n={n} queued={queued} selected={selected} onSelect={onSelect} handle={handle} lifted={lifted} elsewhere={elsewhere} wait={wait} recent={recent} />;
   return (
     <button
       {...handle}
@@ -1237,9 +1253,14 @@ function AgentRow({
             {recent.at && recent.now - recent.at < 60_000 ? "now" : ago(recent.at, recent.now)}
           </span>
         ) : n <= 9 ? (
-          <span className="ml-1 text-[10px] text-ink-3/70 tabular">⌘{n}</span>
+          <span className="cmd-hint ml-1 text-[10px] text-ink-3/70 tabular">⌘{n}</span>
         ) : null}
       </span>
+      {wait && (
+        <span title={wait.full} className="relative truncate pl-[18px] text-[11px] text-amber-700 dark:text-amber-300">
+          {wait.full}
+        </span>
+      )}
       {request && !request.servedAt && (
         <span className="relative truncate pl-[18px] text-[10.5px] text-amber-700 dark:text-amber-300">
           {request.action === "handoff" ? "Moving into OpenAdmiral" : "Closing"}
@@ -1280,5 +1301,105 @@ export function ElsewhereMark({ where, className }: { where: Elsewhere; classNam
     >
       {where === "main" ? "main" : <WindowFrameLinearIcon size={10} />}
     </span>
+  );
+}
+
+/** The sidebar's one-line rows (the toggle next to My order / Recent), shared by every window. */
+const COMPACT = "openadmiral.sidebar-compact";
+export const CompactRows = createContext(false);
+export function useCompactRows(): [boolean, () => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(COMPACT) === "1";
+    } catch {
+      return false;
+    }
+  });
+  // The other windows follow (same origin: a storage event).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => e.key === COMPACT && setOn(e.newValue === "1");
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const toggle = () =>
+    setOn((x) => {
+      try {
+        localStorage.setItem(COMPACT, x ? "0" : "1");
+      } catch {
+        // Only a convenience.
+      }
+      return !x;
+    });
+  return [on, toggle];
+}
+
+/** What a waiting agent waits for: a short word for tight places, and the whole line. */
+export function waitingLabel(a: Agent): { short: string; full: string } {
+  const w = a.session?.waiting;
+  const short = w?.reason === "permission" ? "permission" : w?.reason === "question" ? "question" : "needs you";
+  return { short, full: w?.detail ? `${short} · ${w.detail}` : short === "needs you" ? "Waiting for you" : short };
+}
+
+/** An agent on one line: status, name, then what it needs (or its queue, or its ⌘ number). */
+function CompactRow({
+  agent: a,
+  n,
+  queued = 0,
+  selected,
+  onSelect,
+  handle,
+  lifted,
+  elsewhere,
+  wait,
+  recent,
+}: {
+  agent: Agent;
+  n: number;
+  queued?: number;
+  selected?: boolean;
+  onSelect?: (e?: React.MouseEvent) => void;
+  handle?: HTMLAttributes<HTMLButtonElement>;
+  lifted?: boolean;
+  elsewhere?: Elsewhere;
+  wait: { short: string; full: string } | null;
+  recent?: { at: number; now: number };
+}) {
+  const branch = a.session?.branch;
+  return (
+    <button
+      {...handle}
+      onClick={onSelect}
+      title={[a.name, branch && `on ${branch}`, wait?.full].filter(Boolean).join(" · ")}
+      className={cn(
+        "relative flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none transition-colors duration-200 hover:bg-line focus-visible:ring-2 focus-visible:ring-brand-500",
+        a.status === "ended" && !lifted && "opacity-70 dark:opacity-55",
+        lifted && "cursor-grabbing hover:bg-transparent",
+      )}
+    >
+      {selected && (
+        <motion.span
+          layoutId="sidebar-selection"
+          className="absolute inset-0 rounded-md bg-canvas shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-line-strong dark:bg-white/[0.07] dark:shadow-sm dark:ring-line"
+          transition={{ type: "spring", stiffness: 500, damping: 40 }}
+        />
+      )}
+      <span className="relative flex shrink-0">
+        <StatusIcon status={a.status} size={14} tip={false} />
+      </span>
+      <span className="relative min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+        {a.name}
+        {recent && <span className="ml-1.5 text-[11px] font-normal text-ink-3">{projectLabel(a.project)}</span>}
+      </span>
+      {elsewhere && <ElsewhereMark where={elsewhere} className="relative" />}
+      {wait ? (
+        <span className="relative shrink-0 rounded-full bg-amber-500/15 px-1.5 text-[10px] font-semibold leading-4 text-amber-700 dark:text-amber-300">{wait.short}</span>
+      ) : queued > 0 ? (
+        <span className="relative shrink-0 rounded-full bg-brand-500/15 px-1.5 text-[10px] font-semibold leading-4 text-brand-700 tabular dark:text-brand-300">+{queued}</span>
+      ) : recent ? (
+        <span className="relative shrink-0 text-[11px] text-ink-3 tabular">{recent.at && recent.now - recent.at < 60_000 ? "now" : ago(recent.at, recent.now)}</span>
+      ) : n <= 9 ? (
+        <span className="cmd-hint relative shrink-0 text-[10px] text-ink-3/70 tabular">⌘{n}</span>
+      ) : null}
+    </button>
   );
 }
