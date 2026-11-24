@@ -122,3 +122,19 @@ export function gridState(saved: unknown): SplitState {
   const pinned = panes.map((_, i) => !!(Array.isArray(s.pinned) && s.pinned[i]));
   return { layout, panes, pinned, active: Math.min(Math.max(0, s.active ?? 0), n - 1), ratios: Array.isArray(s.ratios) ? s.ratios : undefined };
 }
+
+/** Where each pane sits, as fractions of the whole (x, y, width, height), even splits: for small drawings of a grid. */
+export function paneRects(layout: SplitLayout): [number, number, number, number][] {
+  const cols = COLUMNS[layout];
+  if (cols) return cols.flatMap((count, c) => Array.from({ length: count }, (_, i) => [c / 3, i / count, 1 / 3, 1 / count] as [number, number, number, number]));
+  switch (layout) {
+    case "2v": return [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]];
+    case "2h": return [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]];
+    case "3v": return [0, 1, 2].map((i) => [i / 3, 0, 1 / 3, 1]);
+    case "3h": return [0, 1, 2].map((i) => [0, i / 3, 1, 1 / 3]);
+    case "3l": return [[0, 0, 0.5, 1], [0.5, 0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+    case "3t": return [[0, 0, 1, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+    case "4": return [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+    default: return [[0, 0, 1, 1]];
+  }
+}

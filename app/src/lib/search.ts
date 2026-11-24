@@ -1,3 +1,4 @@
+import type { SplitLayout } from "./split";
 import type { Artifact } from "./artifacts";
 import type { QueueEntry } from "./queue";
 import type { Agent } from "./types";
@@ -20,7 +21,7 @@ export type Section = "Windows" | "Actions" | "Agents" | "Prompts" | "Artifacts"
 export type Hit = { key: string; section: Section; title: string; detail?: string; at?: number; target: Target; haystack: string; win?: WindowCard };
 
 /** A window as ⌘K draws it: a card with its project's color and what its agent is doing. */
-export type WindowCard = { project?: string; status?: Agent["status"]; here: boolean; main: boolean };
+export type WindowCard = { project?: string; status?: Agent["status"]; here: boolean; main: boolean; /** What it shows, drawn on the card: its layout and each pane's agent. */ grid?: { layout: SplitLayout; panes: (string | null)[] } };
 
 /** An open window (src-tauri float.rs window_list). */
 export type OpenWindow = { label: string; id: string | null; focused: boolean; title?: string | null; sessions?: string[] };
@@ -28,7 +29,7 @@ export type OpenWindow = { label: string; id: string | null; focused: boolean; t
 const VIEW_TITLES: Record<string, string> = { agents: "Agents map", queue: "Up next", costs: "Costs", artifacts: "Artifacts" };
 
 /** ⌘K's Windows row: the main window and each floating one, in a fixed order. `here`: this window's label. */
-export function windowHits(windows: OpenWindow[], agents: Agent[], here: string): Hit[] {
+export function windowHits(windows: OpenWindow[], agents: Agent[], here: string, grids: Record<string, { layout: SplitLayout; panes: (string | null)[] }> = {}): Hit[] {
   if (windows.length < 2) return [];
   return windows.map((w) => {
     const agent = w.id && !w.id.startsWith("view-") ? agents.find((a) => a.id === w.id) : undefined;
@@ -52,6 +53,7 @@ export function windowHits(windows: OpenWindow[], agents: Agent[], here: string)
         status: agent?.status ?? (inGrid.some((a) => a.status === "waiting") ? "waiting" : inGrid.some((a) => a.status === "working") ? "working" : undefined),
         here: w.label === here,
         main: !w.id,
+        grid: grids[w.label] ?? (agent ? { layout: "1" as const, panes: [agent.id] } : grid && inGrid.length ? { layout: "2v" as const, panes: inGrid.map((a) => a.id) } : undefined),
       },
     };
   });

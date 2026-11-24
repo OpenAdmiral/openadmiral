@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Artifact } from "@/lib/artifacts";
 import type { QueueEntry } from "@/lib/queue";
 import { collect, search, windowHits, type Hit, type OpenWindow, type Target } from "@/lib/search";
+import { gridState, paneRects, type SplitLayout } from "@/lib/split";
 import { matchShortcut } from "@/lib/shortcuts";
 import type { Agent } from "@/lib/types";
 import { ago, cn, projectColor } from "@/lib/utils";
@@ -50,9 +51,9 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
     setFrozen([]);
     setWindows([]);
     invoke<OpenWindow[]>("window_list").then(
-      (w) => {
+      async (w) => {
         setWindows(w);
-        setFrozen([...windowHits(w, latest.current.agents, here), ...latest.current.hits]);
+        setFrozen([...windowHits(w, latest.current.agents, here, await gridsOf(w)), ...latest.current.hits]);
       },
       () => setFrozen(latest.current.hits),
     );
@@ -138,7 +139,7 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
                       <div className="px-1.5 pt-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">Windows</div>
                       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
                         {results.slice(0, cards).map((h, i) => (
-                          <WindowTile key={h.key} hit={h} active={i === index} onHover={() => setIndex(i)} onPick={() => pick(h)} index={i} />
+                          <WindowTile key={h.key} hit={h} active={i === index} onHover={() => setIndex(i)} onPick={() => pick(h)} index={i} agents={agents} />
                         ))}
                       </div>
                     </div>
@@ -193,8 +194,65 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
   );
 }
 
+/** Each window's layout and panes, for its card: the main window's split, each grid window's saved grid. */
+async function gridsOf(windows: OpenWindow[]): Promise<Record<string, { layout: SplitLayout; panes: (string | null)[] }>> {
+  if (windows.length < 2) return {};
+  const out: Record<string, { layout: SplitLayout; panes: (string | null)[] }> = {};
+  await Promise.all(
+    windows.map(async (w) => {
+      try {
+        if (!w.id) {
+          const ui = await invoke<{ split?: unknown } | null>("ui_state_load");
+          const g = ui?.split ? gridState(ui.split) : null;
+          if (g && ui?.split && (ui.split as { layout?: string }).layout && g.panes.some(Boolean)) out[w.label] = { layout: (ui.split as { layout: SplitLayout }).layout, panes: g.panes };
+        } else if (w.id.startsWith("grid-")) {
+          const g = gridState(await invoke<unknown>("grid_state_load", { id: w.id }));
+          out[w.label] = { layout: g.layout, panes: g.panes };
+        }
+      } catch {
+        // The card goes without its drawing.
+      }
+    }),
+  );
+  return out;
+}
+
+/** A window's layout drawn small, each pane with its agent's name, state and project color. */
+function MiniGrid({ grid, agents }: { grid: { layout: SplitLayout; panes: (string | null)[] }; agents: Agent[] }) {
+  return (
+    <span className="relative block h-16 w-full">
+      {paneRects(grid.layout).map(([x, y, w, h], i) => {
+        const a = agents.find((g) => g.id === grid.panes[i]);
+        const color = a ? projectColor(a.project) : undefined;
+        return (
+          <span
+            key={i}
+            className="absolute flex min-w-0 items-start gap-1 overflow-hidden rounded-[5px] border px-1.5 py-1"
+            style={{
+              left: `calc(${x * 100}% + 1.5px)`,
+              top: `calc(${y * 100}% + 1.5px)`,
+              width: `calc(${w * 100}% - 3px)`,
+              height: `calc(${h * 100}% - 3px)`,
+              background: color ? `color-mix(in srgb, ${color} 14%, transparent)` : undefined,
+              borderColor: color ? `color-mix(in srgb, ${color} 40%, transparent)` : "var(--color-line-strong)",
+              borderStyle: a ? "solid" : "dashed",
+            }}
+          >
+            {a && (
+              <>
+                <StatusIcon status={a.status} size={10} tip={false} className="mt-px shrink-0" />
+                <span className="min-w-0 truncate text-[10px] leading-tight font-medium text-ink-2">{a.name}</span>
+              </>
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /** One open window, as a card: its agent's project color, name and state. */
-function WindowTile({ hit, active, index, onHover, onPick }: { hit: Hit; active: boolean; index: number; onHover: () => void; onPick: () => void }) {
+function WindowTile({ hit, active, index, onHover, onPick, agents }: { hit: Hit; active: boolean; index: number; onHover: () => void; onPick: () => void; agents: Agent[] }) {
   const w = hit.win!;
   const color = w.project ? projectColor(w.project) : undefined;
   return (
@@ -215,7 +273,9 @@ function WindowTile({ hit, active, index, onHover, onPick }: { hit: Hit; active:
         {w.here && <span className="ml-auto shrink-0 rounded-full bg-line px-1.5 text-[10px] font-semibold">this one</span>}
       </span>
       <span className="truncate text-sm font-semibold text-ink">{hit.title}</span>
-      {w.status && (
+      {w.grid ? (
+        <MiniGrid grid={w.grid} agents={agents} />
+      ) : w.status && (
         <span className={cn("flex items-center gap-1.5 text-[11.5px]", w.status === "waiting" ? "text-amber-600 dark:text-amber-400" : w.status === "working" ? "text-brand-600 dark:text-brand-400" : "text-ink-3")}>
           <StatusIcon status={w.status} size={12} tip={false} />
           {w.status === "waiting" ? "Needs you" : w.status === "working" ? "Working" : w.status === "ended" ? "Closed" : "Idle"}

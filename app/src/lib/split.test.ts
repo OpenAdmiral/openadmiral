@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearPane, pin, place, previewPane, putAt, relayout, show, SINGLE, type SplitState } from "./split";
+import { clearPane, paneRects, PANES, pin, place, previewPane, putAt, relayout, show, SINGLE, type SplitState } from "./split";
 
 describe("split panes", () => {
   it("puts a picked agent in the active pane, or focuses the pane that has it", () => {
@@ -52,5 +52,15 @@ describe("previewPane", () => {
     expect(previewPane({ ...s, active: 2 })).toBe(2);
     expect(previewPane({ ...s, panes: ["a", null, "c"] })).toBe(-1);
     expect(previewPane({ ...s, pinned: [true, true, true] })).toBe(-1);
+  });
+});
+
+describe("paneRects", () => {
+  it("has one rectangle per pane, covering the whole", () => {
+    for (const layout of Object.keys(PANES) as (keyof typeof PANES)[]) {
+      const rects = paneRects(layout);
+      expect(rects.length).toBe(PANES[layout]);
+      expect(rects.reduce((a, [, , w, h]) => a + w * h, 0)).toBeCloseTo(1);
+    }
   });
 });
