@@ -584,7 +584,8 @@ function Header({
         {/* Panes share these in the bar above them; a floating window has its own inspector. */}
         {!compact && <UnderwayPill />}
         {(!compact || viewMenuInPane) && viewMenu}
-        {(!compact || inset) && (
+        {/* An agent's own window has no bar above it: the toggle stays, sidebar open or not. */}
+        {(!compact || inset || viewMenuInPane) && (
         <Tip side="bottom" content={<TipLabel label={inspector.hidden ? "Show the inspector" : "Hide the inspector"} kbd="⌘⌥0" />}>
           <button
             onClick={inspector.toggle}
