@@ -20,6 +20,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "openadmiral-helper"
 path = "src/bin/openadmiral-helper.rs"
 
+# A project's icon in the Dock (dock.rs copies it into a small app per project).
+[[bin]]
+name = "openadmiral-dock"
+path = "src/bin/openadmiral-dock.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -44,11 +49,11 @@ block2 = "0.6"
 core-foundation = "0.10"
 core-graphics = "0.25"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSProcessInfo", "NSString", "NSObject"]  }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSDate", "NSDictionary", "NSError", "NSObjCRuntime", "NSProcessInfo", "NSRunLoop", "NSString", "NSObject"]  }
 # Underway: the helper (SMAppService) and the backup network password (Keychain)
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 security-framework = "3"
-objc2-app-kit = { version = "0.3", features = ["NSImage", "NSImageRep", "NSBitmapImageRep"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSEvent", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSResponder", "NSRunningApplication", "libc"] }
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
 
 

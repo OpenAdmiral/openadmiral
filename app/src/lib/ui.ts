@@ -24,18 +24,22 @@ export type UiState = {
 
 const DEFAULTS: UiState = { leftCollapsed: false, rightCollapsed: false };
 
-/** `readOnly`: a floating window reads the saved choices; only the main window writes them. */
-export function useUiState({ readOnly = false } = {}) {
+/**
+ * `readOnly`: a floating window reads the saved choices; only the main window writes them.
+ * `scope`: a project window's own choices (its grid, panels), kept in grids.json under `ui:<scope>`.
+ */
+export function useUiState({ readOnly = false, scope }: { readOnly?: boolean; scope?: string } = {}) {
   const [state, setState] = useState<UiState>(DEFAULTS);
   // A change made before the saved state arrives wins over it.
   const touched = useRef(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    invoke<Partial<UiState> | null>("ui_state_load")
+    (scope ? invoke<Partial<UiState> | null>("grid_state_load", { id: `ui:${scope}` }) : invoke<Partial<UiState> | null>("ui_state_load"))
       .then((s) => !touched.current && setState({ ...DEFAULTS, ...(s ?? {}) }))
       .catch(() => {})
       .finally(() => setLoaded(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -48,14 +52,15 @@ export function useUiState({ readOnly = false } = {}) {
     touched.current = true;
     setState((s) => {
       const next = { ...s, ...patch(s) };
-      if (!readOnly) {
+      if (scope) invoke("grid_state_save", { id: `ui:${scope}`, state: next }).catch(() => {});
+      else if (!readOnly) {
         invoke("ui_state_save", { state: next }).catch(() => {});
         // Floating windows follow the view choices made here.
         emit("openadmiral://view-choices", { densePanes: next.densePanes, textScale: next.textScale }).catch(() => {});
       }
       return next;
     });
-  }, [readOnly]);
+  }, [readOnly, scope]);
 
   return {
     ...state,

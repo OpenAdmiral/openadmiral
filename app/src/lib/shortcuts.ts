@@ -6,6 +6,7 @@
  */
 export type ShortcutId =
   | "agent-n"
+  | "project-n"
   | "agent-prev"
   | "agent-next"
   | "needs-prev"
@@ -44,6 +45,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: "Agents",
     items: [
       { id: "agent-n", keys: [["⌘", "1"], ["…"], ["⌘", "9"]], description: "Go to the agent with that number in the sidebar", match: (e) => e.metaKey && !e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key) },
+      { id: "project-n", keys: [["⌘", "⌥", "1"], ["…"], ["⌘", "⌥", "9"]], description: "Open the project with that number in Projects (its window)", match: (e) => e.metaKey && e.altKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code) },
       { id: "agent-prev", keys: [["⌘", "⌥", "↑"]], description: "Previous agent (plain ⌥↑ too, outside the terminal)", match: (e) => arrow(e, "ArrowUp") && !e.shiftKey },
       { id: "agent-next", keys: [["⌘", "⌥", "↓"]], description: "Next agent (plain ⌥↓ too, outside the terminal)", match: (e) => arrow(e, "ArrowDown") && !e.shiftKey },
       { id: "needs-prev", keys: [["⌘", "⌥", "⇧", "↑"]], description: "Previous agent that needs you", match: (e) => arrow(e, "ArrowUp") && e.shiftKey },

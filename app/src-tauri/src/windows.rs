@@ -36,6 +36,31 @@ struct Saved {
     main: Option<Frame>,
     #[serde(default)]
     floats: Vec<Floating>,
+    /// Where each project's window was when it closed: it opens there again.
+    #[serde(default)]
+    projects: std::collections::HashMap<String, Frame>,
+}
+
+/// Project windows' last frames (by window id), read at start and kept up to date.
+static PROJECT_FRAMES: std::sync::Mutex<Option<std::collections::HashMap<String, Frame>>> = std::sync::Mutex::new(None);
+
+fn with_frames<T>(f: impl FnOnce(&mut std::collections::HashMap<String, Frame>) -> T) -> T {
+    let mut g = PROJECT_FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(Default::default))
+}
+
+/// Where a project's window was last.
+pub fn remembered(window_id: &str) -> Option<Frame> {
+    with_frames(|m| m.get(window_id).copied())
+}
+
+/// A project window closing: its frame is kept for the next time it opens.
+pub fn closing(app: &AppHandle, label: &str) {
+    let Some(id) = label.strip_prefix(crate::float::PREFIX).filter(|id| id.starts_with("p-")) else { return };
+    if let Some(f) = app.get_webview_window(label).as_ref().and_then(frame_of) {
+        with_frames(|m| m.insert(id.to_string(), f));
+        changed(app);
+    }
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
@@ -57,7 +82,16 @@ fn frame_of(w: &WebviewWindow) -> Option<Frame> {
 
 fn save(app: &AppHandle) {
     let Some(path) = path(app) else { return };
+    // Open project windows: where they are now.
+    for (label, id) in crate::float::open_windows() {
+        if id.starts_with("p-") {
+            if let Some(f) = app.get_webview_window(&label).as_ref().and_then(frame_of) {
+                with_frames(|m| m.insert(id, f));
+            }
+        }
+    }
     let saved = Saved {
+        projects: with_frames(|m| m.clone()),
         main: app.get_webview_window("main").as_ref().and_then(frame_of),
         floats: crate::float::open_windows()
             .into_iter()
@@ -144,7 +178,10 @@ pub fn restore(app: &AppHandle) {
     if let (Some(f), Some(w)) = (saved.main.filter(|f| reachable(f, &screens)), app.get_webview_window("main")) {
         apply(&w, &f);
     }
-    for float in saved.floats {
+    with_frames(|m| *m = saved.projects.clone());
+    // Project windows and views come back; an agent's own window and the old grid windows
+    // are gone (the agents are in their projects' windows now).
+    for float in saved.floats.into_iter().filter(|f| f.id.starts_with("p-") || f.id.starts_with("view-")) {
         let frame = Some(float.frame).filter(|f| reachable(f, &screens));
         if let Err(e) = crate::float::open(app, &float.id, &float.title, frame.as_ref()) {
             eprintln!("floating window {} did not come back: {e}", float.id);

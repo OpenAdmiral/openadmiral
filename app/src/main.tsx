@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { Launcher } from "./components/Launcher";
 import "./index.css";
 import { invoke } from "@tauri-apps/api/core";
 import { FloatingAgent } from "./components/FloatingAgent";
@@ -31,18 +32,20 @@ const markHidden = () => document.documentElement.toggleAttribute("data-hidden",
 document.addEventListener("visibilitychange", markHidden);
 markHidden();
 
-// A floating window (float.rs) is told which agent it shows; a preview can draw one in its
-// own window for a screenshot (OPENADMIRAL_VIEW=float:<id>).
+// The main window is the launcher (Launcher.tsx). Every other window (float.rs) is told what it
+// shows: a project (`p-<id>`, App.tsx), a view, or, from older versions, an agent or a grid. A
+// preview can draw one in the main window for a screenshot (OPENADMIRAL_VIEW=float:<id>).
 /** A floating window: an agent's, a view's or a grid's. An agent's window can turn into a grid. */
 function Floating({ id }: { id: string }) {
   const [shown, setShown] = React.useState(id);
+  if (shown.startsWith("p-")) return <App windowId={shown} />;
   if (shown.startsWith("view-")) return <FloatingView view={shown.slice(5) as FloatableView} />;
   if (shown.startsWith("grid-")) return <FloatingGrid id={shown} />;
   return <FloatingAgent id={shown} onGrid={setShown} />;
 }
 
 const render = (float?: string) =>
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{float ? <Floating id={float} /> : <App />}</React.StrictMode>);
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<React.StrictMode>{float ? <Floating id={float} /> : <Launcher />}</React.StrictMode>);
 const told = (window as { __OPENADMIRAL_FLOAT__?: string }).__OPENADMIRAL_FLOAT__;
 if (told) render(told);
 else devEnv.then((d) => render(d.view?.startsWith("float:") ? d.view.slice(6) : undefined));

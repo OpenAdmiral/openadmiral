@@ -33,14 +33,16 @@ export function windowHits(windows: OpenWindow[], agents: Agent[], here: string,
   if (windows.length < 2) return [];
   return windows.map((w) => {
     const agent = w.id && !w.id.startsWith("view-") ? agents.find((a) => a.id === w.id) : undefined;
-    const grid = !!w.id?.startsWith("grid-");
+    const projectWin = !!w.id?.startsWith("p-");
+    const grid = !!w.id?.startsWith("grid-") || projectWin;
     // A grid window is named after what its agents share (their project), else their names.
     const inGrid = (w.sessions ?? []).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a);
     const projects = [...new Set(inGrid.map((a) => a.project))];
     const gridTitle = !inGrid.length ? "Empty grid" : projects.length === 1 ? projects[0] : inGrid.map((a) => a.name).join(" · ");
     const gridDetail = inGrid.length ? (projects.length === 1 ? inGrid.map((a) => a.name).join(" · ") : `${inGrid.length} agents`) : "Grid window";
-    const title = !w.id ? "Main window" : agent ? agent.name : grid ? gridTitle : (VIEW_TITLES[w.id.slice(5)] ?? "Window");
-    const detail = !w.id ? "OpenAdmiral" : agent ? agent.project : grid ? gridDetail : "View";
+    // A project window is named after its project (its window title).
+    const title = !w.id ? "Projects" : projectWin ? (w.title || gridTitle) : agent ? agent.name : grid ? gridTitle : (VIEW_TITLES[w.id.slice(5)] ?? "Window");
+    const detail = !w.id ? "The launcher" : projectWin ? (inGrid.length ? inGrid.map((a) => a.name).join(" · ") : "Project") : agent ? agent.project : grid ? gridDetail : "View";
     return {
       key: `window:${w.label}`,
       section: "Windows" as const,
@@ -78,7 +80,7 @@ export function collect(agents: Agent[], artifacts: Artifact[], queues: Record<s
   add({ key: "new", section: "Actions", title: "New agent", detail: "⌘N", target: { kind: "new-agent" } }, "start create session");
   for (const p of projects) add({ key: `new:${p.key}`, section: "Actions", title: `New agent in ${p.label}`, target: { kind: "new-agent", cwd: p.key } }, "start create session", basename(p.key));
   for (const [target, title, kbd] of VIEWS) add({ key: `view:${target.view}`, section: "Actions", title, detail: kbd, target }, "go to view open");
-  add({ key: "new-window", section: "Actions", title: "New window with a grid", detail: "⌥⌘N", target: { kind: "new-window" } }, "window grid split layout ventana cuadricula");
+  add({ key: "new-window", section: "Actions", title: "New project", detail: "⌥⌘N", target: { kind: "new-window" } }, "project window new create proyecto ventana");
   add({ key: "shortcuts", section: "Actions", title: "Keyboard shortcuts", detail: "⌘/", target: { kind: "shortcuts" } }, "keys help");
 
   for (const a of agents) {

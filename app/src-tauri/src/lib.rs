@@ -3,7 +3,9 @@ mod changes;
 mod codex;
 mod discover;
 mod favicon;
+mod dock;
 mod float;
+mod projects;
 mod windows;
 mod workspace;
 mod handoff;
@@ -1388,7 +1390,9 @@ fn handle_menu(app: &AppHandle, id: &str) {
     } else if let Some(kind) = id.strip_prefix("help:").filter(|k| *k == "bug" || *k == "feedback") {
         let _ = open_issue(app.clone(), kind.to_string());
     } else if id == "window:new-grid" {
-        let _ = float::grid_new(app.clone(), vec![]);
+        projects::launcher_show(app.clone(), Some("new-project".into()));
+    } else if id == "window:launcher" {
+        projects::launcher_show(app.clone(), Some("projects".into()));
     } else if id == "help:welcome" {
         show_main(app);
         let _ = app.emit("openadmiral://welcome", ());
@@ -1478,7 +1482,8 @@ fn app_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
         &PredefinedMenuItem::select_all(app, None)?,
     ])?;
     let window = Submenu::with_items(app, "Window", true, &[
-        &MenuItem::with_id(app, "window:new-grid", "New Window", true, Some("CmdOrCtrl+Alt+N"))?,
+        &MenuItem::with_id(app, "window:launcher", "Projects", true, Some("CmdOrCtrl+Shift+P"))?,
+        &MenuItem::with_id(app, "window:new-grid", "New Project…", true, Some("CmdOrCtrl+Alt+N"))?,
         &PredefinedMenuItem::separator(app)?,
         &PredefinedMenuItem::minimize(app, None)?,
         &PredefinedMenuItem::maximize(app, None)?,
@@ -1562,6 +1567,14 @@ pub fn run() {
             float::float_recall,
             float::float_jump,
             float::float_focus,
+            projects::projects_sync,
+            projects::project_open,
+            projects::project_open_nth,
+            projects::launcher_show,
+            projects::agent_another_window,
+            dock::dock_icon,
+            dock::dock_icons_enabled,
+            dock::dock_icons_set,
             messages::agent_traffic,
             restart::agent_restart,
             restart::agent_restart_cancel,
@@ -1643,9 +1656,9 @@ pub fn run() {
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
                 let started = Mutex::new(HashMap::<String, PathBuf>::new());
                 tauri::WebviewWindowBuilder::from_config(app, &config)?
-                    // Opens filling the screen (zoomed, not full screen); a preview keeps the
-                    // configured size so its screenshots stay comparable.
-                    .maximized(!preview())
+                    // The launcher: a window of its own size, in the middle of the screen
+                    // (where it was, once moved: windows::restore).
+                    .center()
                     .on_download(move |webview, event| {
                         match event {
                             // WebKit's own pick: ~/Downloads, renamed rather than overwriting.
@@ -1665,6 +1678,7 @@ pub fn run() {
             }
             app.set_menu(app_menu(app)?)?;
             windows::restore(app.handle());
+            dock::watch_requests(app.handle());
             updater::start(handle.clone());
             telemetry::start(handle.clone());
             // Underway: the lid, the network, auto-resume (a preview shows a canned state).
@@ -1713,10 +1727,14 @@ pub fn run() {
             }
             if let tauri::WindowEvent::Destroyed = event {
                 float::closed(window.app_handle(), window.label());
+                if window.label().starts_with("float-p-") {
+                    dock::sync(window.app_handle());
+                }
             }
             // Closing the window keeps OpenAdmiral in the menu bar, as a native utility does.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
+                    windows::closing(window.app_handle(), window.label());
                     return;
                 }
                 api.prevent_close();
@@ -1743,6 +1761,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if !preview() {
                     pty::write_attached(&[]);
+                    dock::shutdown();
                     app.state::<underway::Underway>().shutdown();
                     // A build install.sh staged next to the app goes in now.
                     staged::swap_on_exit();

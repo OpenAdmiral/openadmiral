@@ -24,6 +24,8 @@ pub struct Report {
     pub today: Option<f64>,
     pub plan: Option<String>,
     pub next: Option<String>,
+    /// The projects, as the launcher lists them: (id, name, window open, working, waiting).
+    pub projects: Vec<(String, String, bool, u32, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +242,23 @@ fn lines(r: &Report) -> Vec<Line> {
             out.push(Line::Item("tray:view:agents".into(), format!("…and {} more", r.working.len() - WORKING_SHOWN)));
         }
     }
+    if !r.projects.is_empty() {
+        out.push(Line::Sep);
+        out.push(Line::Info("Projects".into()));
+        for (i, (id, name, open, working, waiting)) in r.projects.iter().enumerate() {
+            let mut parts = vec![];
+            if *waiting > 0 {
+                parts.push(format!("{waiting} need{} you", if *waiting == 1 { "s" } else { "" }));
+            }
+            if *working > 0 {
+                parts.push(format!("{working} working"));
+            }
+            let detail = if parts.is_empty() { String::new() } else { format!("  —  {}", parts.join(" · ")) };
+            let mark = if *open { "◉" } else { "○" };
+            let key = if i < 9 { format!("   ⌘⌥{}", i + 1) } else { String::new() };
+            out.push(Line::Item(format!("tray:project:{id}"), format!("{mark}  {}{detail}{key}", clip(name, 32))));
+        }
+    }
     if let Some((on, title, detail)) = &r.underway {
         out.push(Line::Sep);
         out.push(Line::Check(format!("Underway · {title}"), *on));
@@ -261,7 +280,8 @@ fn lines(r: &Report) -> Vec<Line> {
         out.extend(extra);
     }
     out.push(Line::Sep);
-    out.push(Line::Item("tray:show".into(), "Show OpenAdmiral".into()));
+    out.push(Line::Item("tray:show".into(), "Open Projects…".into()));
+    out.push(Line::Item("tray:new-project".into(), "New Project…".into()));
     out.push(Line::Item("tray:new".into(), "New Agent…".into()));
     out.push(Line::Item("tray:quit".into(), "Quit OpenAdmiral".into()));
     out
@@ -357,6 +377,8 @@ pub fn refresh(app: &AppHandle, agents: &Value) {
     let state = app.state::<Tray>();
     let mut r = report(&sessions, agents, &queues, now);
     r.today = *state.today.lock().unwrap();
+    let open = crate::projects::open_projects();
+    r.projects = crate::projects::list().into_iter().map(|p| (p.id.clone(), p.name, open.contains(&p.id), p.working, p.waiting)).collect();
     if let Some(u) = app.state::<crate::underway::Underway>().state() {
         r.underway = Some((u.settings.enabled, u.title.clone(), if u.settings.enabled { u.detail.clone() } else { String::new() }));
     }
@@ -370,6 +392,11 @@ pub fn refresh(app: &AppHandle, agents: &Value) {
     let _ = tray.set_title(if r.waiting.is_empty() { None } else { Some(r.waiting.len().to_string()) });
 }
 
+/// The projects changed: the menu says so at the next poll.
+pub fn projects_changed(app: &AppHandle) {
+    *app.state::<Tray>().last.lock().unwrap() = None;
+}
+
 /// Today's cost, as the app's cost report has it.
 #[tauri::command]
 pub fn tray_today(app: AppHandle, usd: Option<f64>) {
@@ -380,11 +407,19 @@ pub fn tray_today(app: AppHandle, usd: Option<f64>) {
 pub fn on_menu(app: &AppHandle, id: &str) {
     let show = || crate::show_main(app);
     if let Some(session) = id.strip_prefix("tray:agent:") {
+        // In its project's window; the launcher when no project holds it yet.
+        if !crate::projects::route(app, session, None) {
+            show();
+            let _ = app.emit_to("main", "openadmiral://navigate", serde_json::json!({ "kind": "agent", "id": session }));
+        }
+    } else if let Some(project) = id.strip_prefix("tray:project:") {
+        let _ = crate::projects::open(app, project, None, None, false);
+    } else if id == "tray:new-project" {
         show();
-        let _ = app.emit("openadmiral://navigate", serde_json::json!({ "kind": "agent", "id": session }));
+        let _ = app.emit_to("main", "openadmiral://navigate", serde_json::json!({ "kind": "new-project" }));
     } else if let Some(view) = id.strip_prefix("tray:view:") {
         show();
-        let _ = app.emit("openadmiral://navigate", serde_json::json!({ "kind": view }));
+        let _ = app.emit_to("main", "openadmiral://navigate", serde_json::json!({ "kind": view }));
     } else if id == "tray:underway" {
         let u = app.state::<crate::underway::Underway>();
         let s = u.settings();
@@ -401,7 +436,7 @@ pub fn on_menu(app: &AppHandle, id: &str) {
         show();
     } else if id == "tray:new" {
         show();
-        let _ = app.emit("openadmiral://new-agent", ());
+        let _ = app.emit_to("main", "openadmiral://new-agent", ());
     } else if id == "tray:quit" {
         app.exit(0);
     }

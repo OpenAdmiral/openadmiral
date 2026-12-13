@@ -17,7 +17,7 @@ import {
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon, WindowFrameLinearIcon, ListLinearIcon, ListCollapseMinimalisticLinearIcon } from "@solar-icons/react";
+import { AddFolderLinearIcon, AddLinearIcon, MaximizeSquare3LinearIcon, AltArrowDownLinearIcon, StarsMinimalisticLinearIcon, BugMinimalisticLinearIcon, ChatLineLinearIcon, DollarLinearIcon, KeyboardLinearIcon, SidebarMinimalisticLinearIcon, GalleryLinearIcon, StructureLinearIcon, PlaylistMinimalisticLinearIcon, StarLinearIcon, WindowFrameLinearIcon, ListLinearIcon, ListCollapseMinimalisticLinearIcon, WidgetLinearIcon } from "@solar-icons/react";
 import { useElsewhere, type Elsewhere } from "@/lib/where";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -43,7 +43,7 @@ import { ProgressLine } from "./Progress";
 import { runsElsewhere, whereLabel } from "@/lib/host";
 import { lastActivity, type SortMode } from "@/lib/recent";
 
-export type View = { kind: "agent"; id: string } | { kind: "agents" } | { kind: "costs" } | { kind: "artifacts" } | { kind: "queue" };
+export type View = { kind: "agent"; id: string } | { kind: "projects" } | { kind: "agents" } | { kind: "costs" } | { kind: "artifacts" } | { kind: "queue" };
 
 type Props = {
   groups: Group[];
@@ -84,6 +84,8 @@ type Props = {
   renaming?: { id: string; save: (a: Agent, name: string) => void; cancel: () => void };
   /** A floating window's: the agents only, without the views above them or the footer. */
   lite?: boolean;
+  /** A project window: this goes where the views' links were (they live in the launcher). */
+  header?: React.ReactNode;
   /** The agents this window shows (a grid's panes); else the one selected. */
   selectedIds?: string[];
 };
@@ -118,7 +120,7 @@ const collisionFor =
     return closestCenter({ ...args, droppableContainers: only((c) => c.startsWith("p:") && containerOf(c.slice(2)) === mine) });
   };
 
-export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, onFloatView, onMoveTop, spaces, onMoveAgent, onResetOrder, actions, onClearEnded, queues, unseen, artifactCount, requests, onCollapse, onShortcuts, renaming, scheduledCount = 0, update, lite, selectedIds,
+export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, onFloatView, onMoveTop, spaces, onMoveAgent, onResetOrder, actions, onClearEnded, queues, unseen, artifactCount, requests, onCollapse, onShortcuts, renaming, scheduledCount = 0, update, lite, selectedIds, header,
   pluginBehind,
   unplugged,
   sort }: Props) {
@@ -356,8 +358,12 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         )}
       </div>
 
-      {!lite && (
+      {header && <div className="px-3">{header}</div>}
+      {!lite && !header && (
       <nav className="px-3">
+        {view?.kind !== "agent" && (
+          <NavItem active={view?.kind === "projects"} onClick={() => onSelect({ kind: "projects" })} onFloat={() => onSelect({ kind: "projects" })} icon={WidgetLinearIcon} label="Projects" kbd="⇧⌘P" />
+        )}
         <NavItem active={view?.kind === "agents"} onClick={() => onSelect({ kind: "agents" })} onFloat={() => onFloatView("agents")} icon={StructureLinearIcon} label="Agents" kbd="⌘E" />
         <NavItem active={view?.kind === "queue"} onClick={() => onSelect({ kind: "queue" })} onFloat={() => onFloatView("queue")} icon={PlaylistMinimalisticLinearIcon} label="Up next" kbd="⌘J">
           {scheduledCount > 0 && (
@@ -384,7 +390,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
         {groups.length > 0 && sort && (
           <div className="mb-2 flex items-center justify-between px-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-3">Agents</span>
-            {!recent && (
+            {!recent && !header && (
               <Tip side="bottom" content={<TipLabel label="New project" />}>
                 <button
                   onClick={newSpace}
@@ -465,7 +471,7 @@ export function Sidebar({ groups, rateLimits, view, todayCost, onSelect, onNew, 
           }}
           autoScroll={{ threshold: { x: 0, y: 0.15 }, acceleration: 8 }}
         >
-          {suggestion && (
+          {suggestion && !header && (
             <SpaceSuggestion
               name={suggestion.name}
               labels={suggestion.labels}

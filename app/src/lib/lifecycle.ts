@@ -52,7 +52,7 @@ export const ACTION_HELP = {
   rename: "Gives the session a new name (runs /rename in it).",
   remove: "Hides it from OpenAdmiral. The conversation stays available with claude --resume.",
   closeRemove: "Closes the session after the current turn, then hides it from OpenAdmiral.",
-  float: "Shows it in a window of its own, to carry to another desktop. Same session.",
+  float: "Opens its project in another window, on this agent, to carry to another desktop. Same session.",
   restart: "Restarts it on the installed Claude Code after the current turn. Same conversation; background shells keep running.",
 } as const;
 
@@ -60,7 +60,7 @@ export const ACTION_HELP = {
 function codexItems(a: Agent, actions: AgentActions) {
   const on = !!a.codex?.running;
   return [
-    { id: "float", label: "Open in New Window", description: ACTION_HELP.float, run: () => actions.float(a) },
+    { id: "float", label: "Open in Another Window", description: ACTION_HELP.float, run: () => actions.float(a) },
     { id: "close", label: "Stop", description: "Ends Codex in its terminal. Its conversation stays: opening the terminal again resumes it.", disabledReason: on ? undefined : "Not running.", run: () => actions.close(a) },
     { id: "remove", label: "Remove from List", description: "Stops it and hides it from OpenAdmiral. The conversation stays in Codex (codex resume).", run: () => actions.remove(a) },
   ];
@@ -72,7 +72,7 @@ export function agentActionItems(a: Agent, actions: AgentActions) {
   if (a.codex) return codexItems(a, actions);
   return [
     ...(a.update ? [{ id: "restart", label: `Restart to Update (${a.update.to})`, description: ACTION_HELP.restart, run: () => actions.restart(a) }] : []),
-    { id: "float", label: "Open in New Window", description: ACTION_HELP.float, run: () => actions.float(a) },
+    { id: "float", label: "Open in Another Window", description: ACTION_HELP.float, run: () => actions.float(a) },
     { id: "close", label: "Close", shortcut: "⌘W", description: ACTION_HELP.close, disabledReason: on ? undefined : "Not running.", run: () => actions.close(a) },
     { id: "force", label: "Force Quit…", danger: true, description: ACTION_HELP.force, disabledReason: on ? undefined : "Not running.", run: () => actions.forceQuit(a) },
     ...(canRename(a) || renameNeedsReload(a)
@@ -95,7 +95,7 @@ export function agentMenuEntries(a: Agent, actions: AgentActions, extra: { text:
   }
   const entries: MenuEntry[] = [
     ...(a.update ? [{ id: `agent:restart:${a.id}`, text: `Restart to Update (${a.update.to})…`, action: () => actions.restart(a) }, { separator: true as const }] : []),
-    { id: `agent:float:${a.id}`, text: "Open in New Window", action: () => actions.float(a) },
+    { id: `agent:float:${a.id}`, text: "Open in Another Window", action: () => actions.float(a) },
     { separator: true },
     { id: `agent:close:${a.id}`, text: "Close", accelerator: "CmdOrCtrl+W", enabled: running(a), action: () => actions.close(a) },
     { id: `agent:force:${a.id}`, text: "Force Quit…", enabled: running(a), action: () => actions.forceQuit(a) },
@@ -235,8 +235,8 @@ export function useLifecycle(agents: Agent[]) {
   const trustCancel = () => setTrustAsks((l) => l.slice(1));
 
   const actions: AgentActions = {
-    // Its window if it has one, else a new one (float.rs).
-    float: (a) => void invoke("float_open", { sessionId: a.id, title: a.name }).catch((e) => notify(String(e), "error")),
+    // Another window of its project, showing it (projects.rs).
+    float: (a) => void invoke("agent_another_window", { sessionId: a.id }).catch((e) => notify(String(e), "error")),
     restart: (a) => {
       const shells = (a.session?.jobs ?? []).filter((j) => j.status === "running").map((j) => j.label || "a background command");
       setConfirm({

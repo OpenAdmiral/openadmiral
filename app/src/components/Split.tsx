@@ -412,7 +412,7 @@ export function PlaceBanner({ name, onCancel }: { name: string; onCancel: () => 
  * An agent opened while every pane is kept: beside the grid, over it, without taking a pane.
  * From here it can go into the grid (a pane you pick) or a window of its own.
  */
-export function PeekPanel({ agent, onPlace, onWindow, onClose, children }: { agent: Agent; onPlace: () => void; onWindow: () => void; onClose: () => void; children: ReactNode }) {
+export function PeekPanel({ agent, onPlace, onWindow, onClose, children }: { agent: Agent; onPlace: () => void; onWindow?: () => void; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -443,9 +443,11 @@ export function PeekPanel({ agent, onPlace, onWindow, onClose, children }: { age
         <button onClick={onPlace} className="shrink-0 rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-2 hover:bg-line hover:text-ink">
           Put in grid…
         </button>
-        <button onClick={onWindow} className="shrink-0 rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-2 hover:bg-line hover:text-ink">
-          Open in window
-        </button>
+        {onWindow && (
+          <button onClick={onWindow} className="shrink-0 rounded-md px-2 py-1 font-medium whitespace-nowrap text-ink-2 hover:bg-line hover:text-ink">
+            Open in window
+          </button>
+        )}
         <button onClick={onClose} aria-label={`Close ${agent.name}`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 whitespace-nowrap text-ink-3 hover:bg-line hover:text-ink">
           Close <Kbd>esc</Kbd>
         </button>

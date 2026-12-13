@@ -23,6 +23,15 @@ fn with_grids<T>(f: impl FnOnce(&mut HashMap<String, Vec<String>>) -> T) -> T {
 }
 
 /// The window showing a session: its own floating window, or a grid window with it in a pane.
+pub fn holder_of(session_id: &str) -> Option<String> {
+    holder(session_id)
+}
+
+/// Ids of windows that are not one agent's: a project's, a grid's, a view's.
+fn not_an_agent(id: &str) -> bool {
+    id.starts_with("grid-") || id.starts_with("p-") || id.starts_with("view-")
+}
+
 fn holder(session_id: &str) -> Option<String> {
     with(|m| m.iter().find(|(_, v)| v.as_str() == session_id).map(|(k, _)| k.clone()))
         .or_else(|| with_grids(|g| g.iter().find(|(_, v)| v.iter().any(|s| s == session_id)).map(|(k, _)| k.clone())))
@@ -47,7 +56,7 @@ fn tell(app: &AppHandle) {
 /// session id → window label. The sidebars mark them, and a click brings that window forward.
 #[tauri::command]
 pub fn agent_windows() -> std::collections::HashMap<String, String> {
-    let mut out: std::collections::HashMap<String, String> = with(|m| m.iter().filter(|(_, v)| !v.starts_with("grid-")).map(|(k, v)| (v.clone(), k.clone())).collect());
+    let mut out: std::collections::HashMap<String, String> = with(|m| m.iter().filter(|(_, v)| !not_an_agent(v)).map(|(k, v)| (v.clone(), k.clone())).collect());
     with_grids(|g| {
         for (label, sessions) in g.iter() {
             for s in sessions {
@@ -74,7 +83,7 @@ pub fn closed(app: &AppHandle, label: &str) {
 /// The sessions in floating windows, their own or a grid window's panes.
 #[tauri::command]
 pub fn floats() -> Vec<String> {
-    let mut out: Vec<String> = with(|m| m.values().filter(|v| !v.starts_with("grid-")).cloned().collect());
+    let mut out: Vec<String> = with(|m| m.values().filter(|v| !not_an_agent(v)).cloned().collect());
     with_grids(|g| out.extend(g.values().flatten().cloned()));
     out
 }
@@ -134,14 +143,32 @@ pub fn palette_pick(app: AppHandle, target: serde_json::Value) {
     let _ = app.emit_to("main", "openadmiral://palette-pick", target);
 }
 
-/// Opens the agent's window, or brings it forward (to its desktop) if it has one.
+/// An agent: brings its project's window forward showing it (an agent has no window of its
+/// own any more). A view or a project id: that window.
 #[tauri::command]
 pub fn float_open(app: AppHandle, session_id: String, title: String) -> Result<(), String> {
-    open(&app, &session_id, &title, None)
+    if let Some(p) = crate::projects::project_of_window(&session_id) {
+        return crate::projects::open(&app, p, None, None, false);
+    }
+    if session_id.starts_with("view-") {
+        return open(&app, &session_id, &title, None);
+    }
+    if crate::projects::route(&app, &session_id, None) {
+        return Ok(());
+    }
+    // Not in a project the launcher has told us about yet: the launcher shows it.
+    crate::show_main(&app);
+    let _ = app.emit_to("main", "openadmiral://navigate", serde_json::json!({ "kind": "agent", "id": session_id }));
+    Ok(())
 }
 
 /// `frame`: where it was, when it comes back at start.
 pub fn open(app: &AppHandle, session_id: &str, title: &str, frame: Option<&crate::windows::Frame>) -> Result<(), String> {
+    open_with(app, session_id, title, frame, None)
+}
+
+/// `init`: JSON handed to the page as `window.__OPENADMIRAL_INIT__` (a project window: the agent to show first).
+pub fn open_with(app: &AppHandle, session_id: &str, title: &str, frame: Option<&crate::windows::Frame>, init: Option<&str>) -> Result<(), String> {
     if let Some(label) = holder(session_id) {
         if let Some(w) = app.get_webview_window(&label) {
             let _ = w.show();
@@ -152,9 +179,9 @@ pub fn open(app: &AppHandle, session_id: &str, title: &str, frame: Option<&crate
     let label = label_of(session_id)?;
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         // Checked by label_of: only letters, digits and dashes.
-        .initialization_script(format!("window.__OPENADMIRAL_FLOAT__ = '{session_id}';"))
+        .initialization_script(format!("window.__OPENADMIRAL_FLOAT__ = '{session_id}'; window.__OPENADMIRAL_INIT__ = {};", init.unwrap_or("null")))
         .title(title)
-        .inner_size(900.0, 680.0)
+        .inner_size(if session_id.starts_with("p-") { 1280.0 } else { 900.0 }, if session_id.starts_with("p-") { 820.0 } else { 680.0 })
         .min_inner_size(420.0, 320.0)
         // On another desktop it is rarely the active window: the first click must already drag it.
         .accept_first_mouse(true);
@@ -163,8 +190,12 @@ pub fn open(app: &AppHandle, session_id: &str, title: &str, frame: Option<&crate
         builder = builder.title_bar_style(TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(14.0, 19.0));
     }
     let window = builder.build().map_err(|e| e.to_string())?;
-    if let Some(f) = frame {
-        crate::windows::apply(&window, f);
+    match frame {
+        Some(f) => crate::windows::apply(&window, f),
+        None if session_id.starts_with("p-") => {
+            let _ = window.center();
+        }
+        None => {}
     }
     with(|m| m.insert(label, session_id.to_string()));
     tell(app);
@@ -202,7 +233,7 @@ pub fn float_close(window: Window) -> Result<(), String> {
 /// to open). False when no window shows it: the main window is the one to ask.
 pub fn focus(app: &AppHandle, session_id: &str, focus: &serde_json::Value) -> bool {
     let label = holder(session_id);
-    let Some(w) = label.as_ref().and_then(|l| app.get_webview_window(l)) else { return false };
+    let Some(w) = label.as_ref().and_then(|l| app.get_webview_window(l)) else { return crate::projects::route(app, session_id, Some(focus)) };
     let _ = w.show();
     let _ = w.unminimize();
     let _ = w.set_focus();
@@ -218,6 +249,9 @@ pub fn float_focus(app: AppHandle, session_id: String, focus: serde_json::Value)
 /// From a floating view: the main window comes forward showing this agent.
 #[tauri::command]
 pub fn float_jump(app: AppHandle, session_id: String) {
+    if crate::projects::route(&app, &session_id, None) {
+        return;
+    }
     crate::show_main(&app);
     let _ = app.emit_to("main", "openadmiral://float-docked", session_id);
 }

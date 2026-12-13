@@ -56,7 +56,7 @@ describe("windowHits", () => {
   ];
   it("lists every window in a fixed order, marking this one", () => {
     const h = windowHits(wins, agents, "float-a1");
-    expect(h.map((x) => x.title)).toEqual(["Main window", "orders-api", "Costs"]);
+    expect(h.map((x) => x.title)).toEqual(["Projects", "orders-api", "Costs"]);
     expect(h[1].win).toMatchObject({ here: true, status: "working", project: "api" });
     expect(h[0].win?.main).toBe(true);
   });

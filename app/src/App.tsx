@@ -3,16 +3,14 @@ import { LinkGate } from "@/components/LinkGate";
 import { AnimatePresence, MotionGlobalConfig, motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Agent } from "@/lib/types";
-import { AboutSheet } from "@/components/AboutSheet";
 import { AgentDetail } from "@/components/AgentDetail";
-import { CostsView } from "@/components/CostsView";
-import { useCostReport, useCosts, type RangeDays } from "@/lib/costs";
-import { AgentsMap } from "@/components/AgentsMap";
 import { NewAgentSheet } from "@/components/NewAgentSheet";
 import { CommandPalette } from "@/components/CommandPalette";
 import { collect, type Target } from "@/lib/search";
 import { Sidebar, type View } from "@/components/Sidebar";
-import { useSidebarOrder } from "@/lib/order";
+import { agentKeyOf, projectKeyOf, useSidebarOrder } from "@/lib/order";
+import { projectIdOfWindow, projectsOf } from "@/lib/projects";
+import { ProjectSwitcher } from "@/components/ProjectSwitcher";
 import { cn, setProjectOrder } from "@/lib/utils";
 import { SidebarMinimalisticLinearIcon } from "@solar-icons/react";
 import { takeAttention } from "@/lib/attention";
@@ -25,7 +23,6 @@ import { Tip, TipLabel, TooltipProvider } from "@/components/Tooltip";
 import { useHandoffs } from "@/lib/handoffs";
 import { useRename } from "@/lib/rename";
 import { keyOf, latest, useSeen } from "@/lib/artifacts";
-import { ArtifactsGallery } from "@/components/ArtifactsPane";
 import { invoke } from "@tauri-apps/api/core";
 import { useRef } from "react";
 import { devEnv } from "@/lib/dev";
@@ -36,27 +33,33 @@ import { RestartTrustDialog } from "@/components/TrustPanel";
 import { useAdmiral } from "@/lib/admiral";
 import { matchShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { ShortcutsSheet } from "@/components/ShortcutsSheet";
-import { QueueView } from "@/components/QueueView";
-import { pending, useQueueJanitor, type SchedulerEvent } from "@/lib/queue";
+import { pending, useQueueJanitor } from "@/lib/queue";
 import { UnderwayContext, useUnderway } from "@/lib/underway";
-import { useStarPrompt } from "@/lib/star";
-import { welcomeDecision } from "@/lib/onboarding";
-import { Onboarding } from "@/components/Onboarding";
 import { pluginBehind, reloadPlugin, usePluginChangedAt } from "@/lib/plugin";
 import { recentOrder, useSortMode } from "@/lib/recent";
 import { UnderwayPill } from "@/components/UnderwayPill";
 import { PluginSetup } from "@/components/PluginSetup";
-import { isFloatableView, VIEW_TITLE, viewFloatId, type FloatableView } from "@/components/FloatingView";
+import type { FloatableView } from "@/components/FloatingView";
 import { PanePicker, PaneSlot, PeekPanel, PlaceBanner, SplitPanes, usePlaceKeys, ViewMenu } from "@/components/Split";
 import type { OpenHow } from "@/components/Sidebar";
-import { useWhere, WhereContext } from "@/lib/where";
+import { useAgentWindows, useWhere, WhereContext } from "@/lib/where";
 import { MentionAgents } from "@/lib/mention";
 import { setTerminalAway, setTerminalScale } from "@/components/Terminal";
 import { clearPane, isPinned, pin, place, previewPane, prune, putAt, relayout, SINGLE, type SplitLayout } from "@/lib/split";
 
-export default function App() {
-  const { agents: rawAgents, rateLimits, now, cliReady, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral();
-  const [view, setView] = useState<View | null>(null);
+/** What the launcher sends a project window when it opens it: the agent to show first. */
+const init = (window as { __OPENADMIRAL_INIT__?: { select?: string | null; focus?: unknown } | null }).__OPENADMIRAL_INIT__ ?? null;
+
+/**
+ * A project's window: its agents in the sidebar, its grid, the inspector. `windowId` is
+ * `p-<project id>` (or `p-<project id>--<n>` for a second window of it); the launcher
+ * (Launcher.tsx, the main window) lists the projects and opens these.
+ */
+export default function App({ windowId }: { windowId: string }) {
+  const projectId = projectIdOfWindow(windowId);
+  const myLabel = useMemo(() => getCurrentWebviewWindow().label, []);
+  const { agents: rawAgents, rateLimits, now, cliReady, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral({ quiet: true });
+  const [view, setView] = useState<View | null>(init?.select ? { kind: "agent", id: init.select } : null);
   // A new agent from the + sheet: open it as soon as the CLI lists it (give up after a minute).
   const [openWhenListed, setOpenWhenListed] = useState<{ shortId: string; at: number } | null>(null);
   // After /clear the agent on screen carries a new session id: follow it.
@@ -68,7 +71,6 @@ export default function App() {
   // The new-agent sheet: closed, or open (on a folder when a project's + opened it).
   const [sheet, setSheet] = useState<false | { cwd?: string }>(false);
   const [shortcuts, setShortcuts] = useState(false);
-  const [about, setAbout] = useState(false);
   const life = useLifecycle(rawAgents);
   const underway = useUnderway();
   // Sessions still on an older plugin than the installed one: offer /reload-plugins.
@@ -92,25 +94,39 @@ export default function App() {
   const rename = useRename(rawAgents, now, (a, from, to) => renameKey.current(a, from, to), renameFailed);
   const agents = rename.agents;
   const behindIds = agents.filter((a) => pluginBehind(a, pluginChangedAt)).map((a) => a.id);
-  const order = useSidebarOrder(agents, cliReady);
+  const order = useSidebarOrder(agents, cliReady, { maintain: false });
+  // This window's project: its folders, its agents. The others are a switch away.
+  const projects = useMemo(() => projectsOf(order.spaces.tree), [order.spaces.tree]);
+  const project = projects.find((p) => p.id === projectId);
+  const projectFlat = useMemo(() => (project ? project.groups.flatMap((g) => g.agents) : []), [project]);
+  const mine = useMemo(() => new Set(projectFlat.map((a) => a.id)), [projectFlat]);
+  const mineRef = useRef(mine);
+  mineRef.current = mine;
+  // The sidebar draws only this project, its folders at the top level.
+  const scopedSpaces = useMemo(() => ({ ...order.spaces, tree: (project?.groups ?? []).map((g) => ({ kind: "group" as const, group: g })), suggestions: [] }), [order.spaces, project]);
+  useEffect(() => {
+    if (project) void getCurrentWindow().setTitle(project.name).catch(() => {});
+  }, [project?.name]);
   // My order (projects, as arranged) or Recent (flat, by last activity): the
   // sidebar, the rail and ⌘1–9 / ⌥↑↓ all follow the one shown.
   const [sortMode, setSortMode] = useSortMode();
-  const shown = useMemo(() => (sortMode === "recent" ? recentOrder(order.flat) : order.flat), [sortMode, order.flat]);
+  const shown = useMemo(() => (sortMode === "recent" ? recentOrder(projectFlat) : projectFlat), [sortMode, projectFlat]);
   useEffect(() => {
     if (!openWhenListed) return;
     if (Date.now() - openWhenListed.at > 60_000) return setOpenWhenListed(null);
     const a = agents.find((x) => x.cli?.id === openWhenListed.shortId || x.id.startsWith(openWhenListed.shortId));
     if (!a) return;
     setOpenWhenListed(null);
+    // Started from this window: it belongs to this project, wherever its folder is.
+    if (!mine.has(a.id) && project?.spaceId) order.spaces.placeAgents(projectKeyOf(a), [agentKeyOf(a)], project.spaceId);
     setView({ kind: "agent", id: a.id });
   }, [agents, openWhenListed]);
   renameKey.current = order.renameKey;
   // Project colors follow the sidebar order, everywhere in the app.
   setProjectOrder(order.groups.map((g) => g.label));
   // Select the resumed session so its terminal opens (its id, or the copy's when claude made one).
-  const handoffs = useHandoffs(({ to }) => setView({ kind: "agent", id: to }));
-  const ui = useUiState();
+  const handoffs = useHandoffs(({ from, to }) => mineRef.current.has(from) && setView({ kind: "agent", id: to }));
+  const ui = useUiState({ scope: windowId });
   const seen = useSeen(artifacts, loaded);
   // An artifact to show in the agent's Artifacts tab (from a toast or the gallery).
   const [artifactFocus, setArtifactFocus] = useState<{ sessionId: string; key: string; at: number; version?: number } | null>(null);
@@ -125,8 +141,20 @@ export default function App() {
       setView({ kind: "agent", id: f.sessionId });
       setArtifactFocus({ sessionId: f.sessionId, key: `${f.sessionId}/${f.artifactId}`, at: f.at, version: f.version });
     });
+    // The launcher, the menu bar or another window asks for one of this project's agents.
+    const offSelect = getCurrentWebviewWindow().listen<{ select?: string; focus?: unknown }>("openadmiral://select", (e) => {
+      if (e.payload.select) setView({ kind: "agent", id: e.payload.select });
+      const f = parseFocus(e.payload.focus, Date.now(), lastFocus.current);
+      if (f) {
+        lastFocus.current = f.at;
+        setArtifactFocus({ sessionId: f.sessionId, key: `${f.sessionId}/${f.artifactId}`, at: f.at, version: f.version });
+      }
+    });
+    const first = parseFocus(init?.focus, Date.now());
+    if (first) setArtifactFocus({ sessionId: first.sessionId, key: `${first.sessionId}/${first.artifactId}`, at: first.at, version: first.version });
     return () => {
       off.then((u) => u());
+      offSelect.then((u) => u());
     };
   }, []);
   // ⌘K: everything searchable, gathered only while it is open.
@@ -138,7 +166,7 @@ export default function App() {
   );
   /** An artifact in its agent's Artifacts tab, in the window that agent is in. */
   const showArtifact = (sessionId: string, artifactId: string) => {
-    if (floats.includes(sessionId)) {
+    if (floats.includes(sessionId) || !mine.has(sessionId)) {
       void invoke("float_focus", { sessionId, focus: { kind: "artifact", sessionId, artifactId, at: Date.now() } });
       return;
     }
@@ -150,7 +178,13 @@ export default function App() {
    * `how`: "window" opens it in a window of its own, "place" asks which pane it goes to.
    */
   const selectView = (v: View | null, how?: OpenHow) => {
-    if (v?.kind === "agent" && (floats.includes(v.id) || how === "window")) {
+    // Fleet-wide views live in the launcher.
+    if (v && v.kind !== "agent") {
+      void invoke("launcher_show", { view: v.kind });
+      return;
+    }
+    // Another project's agent, or one on screen in another window: there.
+    if (v?.kind === "agent" && (floats.includes(v.id) || !mine.has(v.id))) {
       void invoke("float_open", { sessionId: v.id, title: agents.find((a) => a.id === v.id)?.name ?? "" });
       return;
     }
@@ -162,42 +196,29 @@ export default function App() {
   };
   const openTarget = (t: Target) => {
     if (t.kind === "agent") selectView({ kind: "agent", id: t.id });
-    else if (t.kind === "view") setView({ kind: t.view });
-    else if (t.kind === "new-agent") setSheet({ cwd: t.cwd });
+    else if (t.kind === "view") void invoke("launcher_show", { view: t.view });
+    else if (t.kind === "new-agent") setSheet({ cwd: t.cwd ?? project?.folders[0] });
     else if (t.kind === "shortcuts") setShortcuts(true);
     else if (t.kind === "window") void invoke("window_focus", { label: t.label });
-    else if (t.kind === "new-window") void invoke("grid_new", { sessions: [] });
+    else if (t.kind === "new-window") void invoke("launcher_show", { view: "new-project" });
     else showArtifact(t.sessionId, t.artifactId);
   };
-  // ⌘K in a floating window picked something this window shows (float.rs palette_pick).
-  const openTargetRef = useRef(openTarget);
-  openTargetRef.current = openTarget;
-  useEffect(() => {
-    const off = listen<Target>("openadmiral://palette-pick", (e) => openTargetRef.current(e.payload));
-    return () => void off.then((f) => f());
-  }, []);
   // Clicking a "needs you" notification brings OpenAdmiral forward: open that agent (its terminal shows the prompt).
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
   useEffect(() => {
     const off = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (!focused) return;
-      const id = takeAttention((x) => agentsRef.current.some((a) => a.id === x && a.status === "waiting"));
+      const id = takeAttention((x) => mineRef.current.has(x) && agentsRef.current.some((a) => a.id === x && a.status === "waiting"));
       if (id) setView({ kind: "agent", id });
     });
     return () => {
       off.then((u) => u());
     };
   }, []);
-  // Help → Keyboard Shortcuts (its ⌘/ accelerator lands here too, before the webview sees the key).
+  // Help → Keyboard Shortcuts (its ⌘/ accelerator lands here too, before the webview sees the key): the window in front shows it.
   useEffect(() => {
-    const off = listen("openadmiral://shortcuts", () => setShortcuts(true));
-    return () => {
-      off.then((u) => u());
-    };
-  }, []);
-  useEffect(() => {
-    const off = listen("openadmiral://about", () => setAbout(true));
+    const off = listen("openadmiral://shortcuts", () => document.hasFocus() && setShortcuts(true));
     return () => {
       off.then((u) => u());
     };
@@ -229,25 +250,6 @@ export default function App() {
   useQueueJanitor(queues, superseded);
   // Up next's count, the same everywhere: every item that has not run yet (timed or not).
   const scheduledCount = Object.values(queues).reduce((n, e) => n + pending(e).length, 0);
-  // A newer version (the updater checks at launch, every 6 h and from Help → Check for Updates…).
-  const [update, setUpdate] = useState<{ version: string; installing: boolean } | null>(null);
-  useEffect(() => {
-    const offs = [
-      listen<{ version: string }>("openadmiral://update", (e) => setUpdate({ version: e.payload.version, installing: false })),
-      listen<string>("openadmiral://update-none", (e) => life.notify(`You're up to date: OpenAdmiral ${e.payload} is the latest version.`)),
-      listen<string>("openadmiral://update-error", (e) => life.notify(`Could not check for updates: ${e.payload}`, "error")),
-    ];
-    return () => offs.forEach((off) => off.then((u) => u()));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const installUpdate = () => {
-    setUpdate((u) => (u ? { ...u, installing: true } : u));
-    invoke("update_install").catch((err) => {
-      setUpdate((u) => (u ? { ...u, installing: false } : u));
-      life.notify(`The update failed: ${String(err)}`, "error");
-    });
-  };
-
   // A file saved from the webview (an image's Download Image): say where it went.
   useEffect(() => {
     const off = listen<{ success: boolean; path?: string | null }>("openadmiral://download", (e) => {
@@ -262,93 +264,16 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A workspace's setup or archive script (src-tauri scripts.rs): say how it went.
-  useEffect(() => {
-    const off = listen<{ kind: string; workspace: string; state: string; log: string }>("openadmiral://script", (e) => {
-      const { kind, workspace, state, log } = e.payload;
-      const name = workspace.split(/[\\/]/).pop();
-      const show = { label: "Show log", run: () => void invoke("reveal_path", { path: log }) };
-      if (state === "running") life.notify(`Running the ${kind} script in ${name}…`);
-      else if (state === "done") life.notify(`The ${kind} script finished in ${name}.`, "info", show);
-      else life.notify(`The ${kind} script failed in ${name}.`, "error", show);
-    });
-    return () => void off.then((u) => u());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // The scheduler (Rust) resumed a closed agent for a due item, or could not.
-  useEffect(() => {
-    const off = listen<SchedulerEvent>("openadmiral://scheduler", (e) => {
-      const ev = e.payload;
-      const who = ev.name || ev.sessionId.slice(0, 8);
-      if (ev.state === "resumed") life.notify(`Resumed ${who} to run its scheduled Up next item.`);
-      else if (ev.state === "error") life.notify(`Could not resume ${who} for its scheduled item: ${ev.error ?? "unknown error"}. OpenAdmiral retries in 10 minutes.`, "error");
-    });
-    return () => {
-      off.then((u) => u());
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const costReport = useCostReport();
-  const [costRange, setCostRange] = useState<RangeDays>(30);
-  const costs = useCosts(costReport.report, agents, costRange);
-  // The menu bar's fleet report shows today's cost (src-tauri/src/tray.rs).
-  useEffect(() => {
-    invoke("tray_today", { usd: costs?.today ?? null }).catch(() => {});
-  }, [costs?.today]);
-  // Clicks in the menu bar menu: an agent, a view, a new agent, the Underway panel.
-  useEffect(() => {
-    const offs = [
-      listen<{ kind: string; id?: string }>("openadmiral://navigate", (e) => {
-        const { kind, id } = e.payload;
-        if (kind === "agent" && id) setView({ kind: "agent", id });
-        else if (kind === "agents" || kind === "costs" || kind === "queue" || kind === "artifacts") setView({ kind });
-      }),
-      listen("openadmiral://new-agent", () => setSheet({})),
-      listen("openadmiral://underway-panel", () => window.dispatchEvent(new CustomEvent("openadmiral:tip", { detail: "underway" }))),
-    ];
-    return () => offs.forEach((p) => void p.then((off) => off()));
-  }, []);
-
   const [preview, setPreview] = useState(false);
-  // The welcome tour: once, on a first run; again from Help → Welcome Tour.
-  const [welcome, setWelcome] = useState<number | null>(null);
-  const decision = welcomeDecision({ uiLoaded: ui.loaded, agentsLoaded: loaded && cliReady, onboarded: ui.onboarded, agents });
-  useEffect(() => {
-    if (preview) return;
-    if (decision === "show") setWelcome((w) => w ?? 0);
-    else if (decision === "done") ui.setOnboarded();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [decision, preview]);
-  useEffect(() => {
-    const off = listen("openadmiral://welcome", () => setWelcome(0));
-    // Preview: OPENADMIRAL_TIP=welcome[:1-4|:done] opens it on that step.
-    const onTip = (e: Event) => {
-      const d = String((e as CustomEvent).detail ?? "");
-      if (!d.startsWith("welcome") || d === "welcome:done-ready") return;
-      const arg = d.split(":")[1];
-      setWelcome(arg === "done" ? 3 : Math.max(0, Number(arg || 1) - 1));
-      if (arg === "done") setTimeout(() => window.dispatchEvent(new CustomEvent("openadmiral:tip", { detail: "welcome:done" })), 400);
-    };
-    window.addEventListener("openadmiral:tip", onTip);
-    return () => {
-      off.then((u) => u());
-      window.removeEventListener("openadmiral:tip", onTip);
-    };
-  }, []);
-  const star = useStarPrompt(agents, underway.state, preview || welcome !== null);
   const [previewChecks, setPreviewChecks] = useState({ attach: false, probe: false });
   useEffect(() => {
     devEnv.then((d) => {
       setPreview(d.preview);
       setPreviewChecks({ attach: !!d.attach, probe: !!d.probe });
       if (d.select) setView({ kind: "agent", id: d.select });
-      if (d.view === "agents" || d.view === "costs" || d.view === "artifacts" || d.view === "queue") setView({ kind: d.view });
-      if (d.view === "about") setAbout(true);
       // OPENADMIRAL_VIEW=search:<query> (preview): ⌘K open on that query, for a screenshot.
       if (d.view?.startsWith("search")) setTimeout(() => setPalette(d.view!.slice(7)), 1500);
       // OPENADMIRAL_VIEW=split:<layout>[:dense] (preview): the chat split, for a screenshot.
-      // OPENADMIRAL_VIEW=floatwin:<id> (preview): opens that agent's real floating window.
-      if (d.view?.startsWith("floatwin:")) void invoke("float_open", { sessionId: d.view.slice(9), title: "Preview" }).catch((e) => invoke("frontend_log", { level: "float", message: String(e) }));
       // OPENADMIRAL_VIEW=restart:<id> (preview): restarts that session for real; a throwaway's only.
       if (d.view?.startsWith("restart:")) void invoke("agent_restart", { sessionId: d.view.slice(8) });
       // OPENADMIRAL_VIEW=split:<layout>[:dense][:peek] (preview): with "peek", every pane kept and the next agent opened beside them.
@@ -412,11 +337,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, cliReady, agents.length]);
 
-  // Land on whoever needs attention first, else the first live agent.
+  // Land on the project's first agent.
   useEffect(() => {
-    if (view || !order.ready || !cliReady || order.flat.length === 0) return;
-    setView({ kind: "agent", id: order.flat[0].id });
-  }, [order.flat, order.ready, cliReady, view]);
+    if (view || !order.ready || !cliReady || projectFlat.length === 0) return;
+    setView({ kind: "agent", id: projectFlat[0].id });
+  }, [projectFlat, order.ready, cliReady, view]);
 
   // The agent before/after the selected one, in sidebar order (no wrapping).
   const nextInOrder = (dir: 1 | -1) => {
@@ -444,7 +369,8 @@ export default function App() {
   // An agent waiting for the pane it goes to (⌥-click, "Put in grid…").
   const [placing, setPlacing] = useState<string | null>(null);
   useEffect(() => {
-    if (!viewAgent) return;
+    // Not before this window's saved grid is in: a change made earlier would win over it.
+    if (!viewAgent || !ui.loaded) return;
     const next = place(split, viewAgent);
     if (next) {
       if (next !== split) ui.setSplit(() => next);
@@ -456,7 +382,7 @@ export default function App() {
     const back = split.panes[split.active];
     if (back) setView({ kind: "agent", id: back });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewAgent]);
+  }, [viewAgent, ui.loaded]);
   // One pane again, or the agent is gone: nothing to peek at.
   useEffect(() => {
     if (peek && (split.layout === "1" || !agents.some((a) => a.id === peek) || split.panes.includes(peek))) setPeek(null);
@@ -476,7 +402,7 @@ export default function App() {
   const cancelPlacing = useCallback(() => setPlacing(null), []);
   usePlaceKeys(!!placing && split.layout !== "1", split.panes.length, placeAt, cancelPlacing);
   useEffect(() => {
-    if (!cliReady || agents.length === 0) return;
+    if (!cliReady || agents.length === 0 || !ui.loaded) return;
     const alive = new Set(agents.map((a) => a.id));
     if (prune(split, alive) !== split) ui.setSplit((s) => prune(s ?? SINGLE, alive));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -504,22 +430,22 @@ export default function App() {
     setLayout(demoLayout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demoLayout, viewAgent, shown.length]);
-  // Agents in floating windows: the main window's terminal steps aside for each.
-  const [floats, setFloats] = useState<string[]>([]);
+  // Agents on screen in another window (a second window of this project): this window's
+  // terminal steps aside for each.
+  const agentWindows = useAgentWindows();
+  const floatsKey = Object.entries(agentWindows).filter(([, label]) => label !== myLabel).map(([id]) => id).sort().join(",");
+  const floats = useMemo(() => (floatsKey ? floatsKey.split(",") : []), [floatsKey]);
   const floatsBefore = useRef<string[]>([]);
+  // This window's panes, so the others know where each agent is (float.rs grid_track).
+  const panesKey = split.panes.filter(Boolean).join(",");
   useEffect(() => {
-    // The event can come before this window listens (windows restored at start, a floating
-    // window's grid reporting its panes): ask again on focus and every few seconds.
-    const ask = () => invoke<string[]>("floats").then((f) => setFloats((old) => (old.length === f.length && old.every((x, i) => x === f[i]) ? old : f)), () => {});
-    void ask();
-    const off = listen<string[]>("openadmiral://floats", (e) => setFloats(e.payload));
-    const t = setInterval(() => !document.hidden && void ask(), 4000);
-    window.addEventListener("focus", ask);
-    return () => {
-      void off.then((f) => f());
-      clearInterval(t);
-      window.removeEventListener("focus", ask);
-    };
+    void invoke("grid_track", { sessions: panesKey ? panesKey.split(",") : [] }).catch(() => {});
+  }, [panesKey]);
+  // Another window took one of them (it is shown in one window at a time).
+  useEffect(() => {
+    const off = getCurrentWebviewWindow().listen<string>("openadmiral://grid-release", (e) => ui.setSplit((s) => ({ ...(s ?? SINGLE), panes: (s ?? SINGLE).panes.map((p) => (p === e.payload ? null : p)) })));
+    return () => void off.then((f) => f());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     for (const id of floats) setTerminalAway(id, true);
@@ -536,23 +462,7 @@ export default function App() {
     floatsBefore.current = floats;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [floats]);
-  // Back from its window: it takes an empty pane if there is one, else the active one.
-  const dockRef = useRef<(id: string) => void>(() => {});
-  dockRef.current = (id) => {
-    if (id.startsWith("view-")) {
-      const kind = id.slice(5);
-      if (isFloatableView(kind)) setView({ kind });
-      return;
-    }
-    const empty = split.panes.indexOf(null);
-    if (empty !== -1 && !split.panes.includes(id)) ui.setSplit((s) => ({ ...(s ?? SINGLE), active: empty }));
-    setView({ kind: "agent", id });
-  };
-  useEffect(() => {
-    const off = getCurrentWebviewWindow().listen<string>("openadmiral://float-docked", (e) => dockRef.current(e.payload));
-    return () => void off.then((f) => f());
-  }, []);
-  const floatView = (kind: FloatableView) => invoke("float_open", { sessionId: viewFloatId(kind), title: VIEW_TITLE[kind] }).catch((e) => life.notify(String(e), "error"));
+  const floatView = (kind: FloatableView) => void invoke("launcher_show", { view: kind });
   const toggleSplit = () => setLayout(split.layout === "1" ? (split.last ?? "2v") : "1");
 
   useEffect(() => {
@@ -584,11 +494,11 @@ export default function App() {
         "focus-mode": ui.toggleFocus,
         shortcuts: () => setShortcuts(true),
         search: () => setPalette((p) => (p === false ? "" : false)),
-        "new-agent": () => setSheet({}),
-        "view-agents": () => setView({ kind: "agents" }),
-        "view-artifacts": () => setView({ kind: "artifacts" }),
-        "view-costs": () => setView({ kind: "costs" }),
-        "view-queue": () => setView({ kind: "queue" }),
+        "new-agent": () => setSheet({ cwd: project?.folders[0] }),
+        "view-agents": () => floatView("agents"),
+        "view-artifacts": () => floatView("artifacts"),
+        "view-costs": () => floatView("costs"),
+        "view-queue": () => floatView("queue"),
         "split-toggle": toggleSplit,
         "text-bigger": () => ui.stepText(1),
         "text-smaller": () => ui.stepText(-1),
@@ -598,6 +508,11 @@ export default function App() {
           if (a?.cli) life.actions.close(a);
         },
       };
+      if (id === "project-n") {
+        e.preventDefault();
+        void invoke("project_open_nth", { n: Number(e.code.slice(5)) }).catch(() => {});
+        return;
+      }
       if (id === "agent-n") {
         const a = shown[Number(e.key) - 1];
         if (a) {
@@ -619,7 +534,7 @@ export default function App() {
   const selected = view?.kind === "agent" ? agents.find((a) => a.id === view.id) : undefined;
   const peekAgent = peek ? agents.find((a) => a.id === peek) : undefined;
   // Agents on screen in other windows: the sidebar marks them.
-  const where = useWhere("main", undefined);
+  const where = useWhere(myLabel, undefined);
   const viewMenu = (
     <ViewMenu
       layout={split.layout}
@@ -628,11 +543,6 @@ export default function App() {
       onScale={ui.stepText}
       dense={!!ui.densePanes}
       onDense={ui.toggleDensePanes}
-      onToWindow={
-        split.panes.filter(Boolean).length
-          ? () => void invoke("grid_new", { sessions: split.panes.filter(Boolean) }).catch((e) => life.notify(`Could not open the window: ${String(e)}`, "error"))
-          : undefined
-      }
     />
   );
   /** An agent's view: on its own, as one pane of the split, or just its inspector beside them. */
@@ -665,7 +575,6 @@ export default function App() {
                     viewMenu={viewMenu}
       textScale={textScale}
       restarting={life.restarting.includes(a.id)}
-      floatAction={floats.includes(a.id) ? undefined : { kind: "float", run: () => life.actions.float(a) }}
       floating={
         floats.includes(a.id)
           ? {
@@ -696,8 +605,8 @@ export default function App() {
         {ui.leftCollapsed ? (
           <Rail
             onShortcuts={() => setShortcuts(true)}
-            groups={sortMode === "recent" ? [{ key: "recent", label: "Recent", agents: shown }] : order.groups}
-            tree={sortMode === "recent" ? undefined : order.spaces.tree}
+            groups={sortMode === "recent" ? [{ key: "recent", label: "Recent", agents: shown }] : (project?.groups ?? [])}
+            tree={sortMode === "recent" ? undefined : scopedSpaces.tree}
             onFloatView={floatView}
             view={view}
             onSelect={selectView}
@@ -712,13 +621,13 @@ export default function App() {
         onCollapse={ui.toggleLeft}
         onShortcuts={() => setShortcuts(true)}
         scheduledCount={scheduledCount}
-        update={update ? { ...update, install: installUpdate } : undefined}
+        header={<ProjectSwitcher projects={projects} current={projectId} />}
         pluginBehind={{ count: behindIds.length, reload: () => void reloadPlugins(behindIds) }}
         unplugged={(() => {
           const list = agents.filter((a) => a.unplugged);
           return { installed: pluginInstalled, count: list.length, open: () => list[0] && setView({ kind: "agent", id: list[0].id }) };
         })()}
-        groups={order.groups}
+        groups={project?.groups ?? []}
         sort={{ mode: sortMode, set: setSortMode, recent: sortMode === "recent" ? shown : [], now }}
         queues={queues}
         unseen={seen.unseen}
@@ -727,16 +636,23 @@ export default function App() {
         rateLimits={rateLimits}
         view={view}
         onFloatView={floatView}
-        onMoveTop={order.moveTop}
-        spaces={order.spaces}
+        onMoveTop={(from, to) => {
+          // This project's folders, reordered: within the project the person made.
+          if (!project?.spaceId) return;
+          const keys = (project.groups ?? []).map((g) => g.key);
+          const a = keys.indexOf(from), b = keys.indexOf(to);
+          if (a === -1 || b === -1) return;
+          keys.splice(a, 1);
+          keys.splice(b, 0, from);
+          order.spaces.arrange(project.spaceId, keys);
+        }}
+        spaces={scopedSpaces}
         onMoveAgent={order.moveAgent}
         onResetOrder={order.reset}
         actions={life.actions}
         onClearEnded={() => life.clearEnded(agents)}
-        // Today not read yet while sessions spend: no "$0.00" beside them.
-        todayCost={costs && !(costs.today === 0 && agents.some((a) => a.status !== "ended" && (a.session?.costUsd ?? 0) > 0)) ? costs.today : undefined}
         onSelect={selectView}
-        onNew={(cwd) => setSheet({ cwd })}
+        onNew={(cwd) => setSheet({ cwd: cwd ?? project?.folders[0] })}
         renaming={rename.editing ? { id: rename.editing, save: rename.commit, cancel: rename.cancel } : undefined}
       />
         )}
@@ -754,27 +670,7 @@ export default function App() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
           >
-            {view?.kind === "artifacts" ? (
-              <ArtifactsGallery artifacts={artifacts} agents={agents} now={now} isUnseen={seen.isUnseen} markSeen={seen.markSeen} markAllSeen={seen.markAllSeen} onError={(m) => life.notify(m, "error")} />
-            ) : view?.kind === "costs" ? (
-              <CostsView
-                costs={costs}
-                range={costRange}
-                onRange={setCostRange}
-                fetchedAt={costReport.report?.fetchedAt}
-                loading={costReport.loading}
-                error={costReport.error}
-                onRefresh={costReport.refresh}
-                agents={agents}
-                rateLimits={rateLimits}
-                now={now}
-                onJump={(id) => setView({ kind: "agent", id })}
-              />
-            ) : view?.kind === "agents" ? (
-              <AgentsMap tree={order.spaces.tree} agents={agents} queues={queues} onJump={(id) => setView({ kind: "agent", id })} />
-            ) : view?.kind === "queue" ? (
-              <QueueView queues={queues} agents={agents} now={now} onJump={(id) => setView({ kind: "agent", id })} onError={(m) => life.notify(m, "error")} />
-            ) : selected && split.layout !== "1" ? (
+            {selected && split.layout !== "1" ? (
               <div className="flex h-full flex-col">
                 {/* What the panes share: the same controls wherever the focus is. */}
                 <div data-tauri-drag-region className="flex h-11 shrink-0 items-center justify-end gap-2 px-3">
@@ -839,10 +735,6 @@ export default function App() {
                         key={peekAgent.id}
                         agent={peekAgent}
                         onPlace={() => setPlacing(peekAgent.id)}
-                        onWindow={() => {
-                          setPeek(null);
-                          void invoke("float_open", { sessionId: peekAgent.id, title: peekAgent.name });
-                        }}
                         onClose={() => setPeek(null)}
                       >
                         {detail(peekAgent, { key: `peek:${peekAgent.id}`, part: "main", pane: { active: true } })}
@@ -856,34 +748,21 @@ export default function App() {
             ) : selected ? (
               detail(selected, {})
             ) : (
-              <Empty onNew={() => setSheet({})} pluginInstalled={pluginInstalled} />
+              order.ready && !project ? (
+                <Gone />
+              ) : (
+                <Empty name={project?.name} onNew={() => setSheet({ cwd: project?.folders[0] })} pluginInstalled={pluginInstalled} />
+              )
             )}
           </motion.div>
         </AnimatePresence>
       </main>
       <ConfirmDialog confirm={life.confirm} onClose={() => life.setConfirm(null)} />
       <RestartTrustDialog ask={life.trustAsk} onRetry={life.trustRetry} onCancel={life.trustCancel} />
-      <AnimatePresence>
-        {welcome !== null && (
-          <Onboarding
-            step={welcome}
-            agents={agents}
-            pluginInstalled={pluginInstalled}
-            onNewAgent={() => setSheet({})}
-            onClose={({ agentId, underway: openUnderway }) => {
-              ui.setOnboarded();
-              setWelcome(null);
-              if (agentId) setView({ kind: "agent", id: agentId });
-              if (openUnderway) setTimeout(() => window.dispatchEvent(new CustomEvent("openadmiral:tip", { detail: "underway" })), 400);
-            }}
-          />
-        )}
-      </AnimatePresence>
-      <Notices notices={life.notices} star={star} />
+      <Notices notices={life.notices} />
       <LinkGate />
       <ShortcutsSheet open={shortcuts} onClose={() => setShortcuts(false)} />
-      <CommandPalette open={palette !== false} initialQuery={palette || ""} hits={paletteHits} agents={agents} here="main" onClose={() => setPalette(false)} onPick={openTarget} />
-      <AboutSheet open={about} onClose={() => setAbout(false)} />
+      <CommandPalette open={palette !== false} initialQuery={palette || ""} hits={paletteHits} agents={agents} here={myLabel} onClose={() => setPalette(false)} onPick={openTarget} />
       <NewAgentSheet open={!!sheet} initialCwd={sheet ? sheet.cwd : undefined} onClose={() => setSheet(false)} agents={agents} onCreated={(shortId) => shortId && setOpenWhenListed({ shortId, at: Date.now() })} />
     </div>
     </TooltipProvider>
@@ -893,17 +772,35 @@ export default function App() {
   );
 }
 
-function Empty({ onNew, pluginInstalled }: { onNew: () => void; pluginInstalled: boolean }) {
+/** The project was removed (or merged into another) while its window was open. */
+function Gone() {
+  return (
+    <div data-tauri-drag-region className="flex h-full flex-col items-center justify-center text-center">
+      <h1 className="text-xl font-semibold text-ink">This project is gone</h1>
+      <p className="mt-1 max-w-sm text-sm text-ink-3">It was removed or renamed. Its agents are still in OpenAdmiral, under their projects.</p>
+      <div className="mt-5 flex gap-2">
+        <button onClick={() => void invoke("launcher_show", { view: "projects" })} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+          Open Projects
+        </button>
+        <button onClick={() => void invoke("float_close")} className="rounded-lg px-4 py-2 text-sm font-semibold text-ink-2 ring-1 ring-line-strong hover:bg-line">
+          Close this window
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Empty({ name, onNew, pluginInstalled }: { name?: string; onNew: () => void; pluginInstalled: boolean }) {
   return (
     <div data-tauri-drag-region className="relative flex h-full flex-col items-center justify-center text-center">
       <div className="absolute top-3.5 right-5">
         <UnderwayPill />
       </div>
       <img src="/icon.png" alt="" className="mb-4 size-16 opacity-90" />
-      <h1 className="text-xl font-semibold text-ink">{pluginInstalled ? "Your fleet is quiet" : "Connect your Claude Code sessions"}</h1>
+      <h1 className="text-xl font-semibold text-ink">{!pluginInstalled ? "Connect your Claude Code sessions" : name ? `No agents in ${name} yet` : "Your fleet is quiet"}</h1>
       <p className="mt-1 max-w-sm text-sm text-ink-3">
         {pluginInstalled
-          ? "Agents appear here as soon as a Claude Code session with the OpenAdmiral plugin starts, or when you start one."
+          ? "Agents of this project appear here as soon as a Claude Code session with the OpenAdmiral plugin starts in one of its folders, or when you start one."
           : "OpenAdmiral shows every Claude Code session that runs its plugin. Install it once and your sessions appear here."}
       </p>
       <PluginSetup installed={pluginInstalled} className="mt-5 w-full max-w-md" />

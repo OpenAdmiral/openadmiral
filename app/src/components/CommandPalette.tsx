@@ -73,13 +73,13 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
     const t = h.target;
     // An agent another window shows (its own, or a grid's pane): that window comes forward.
     const holder = t.kind === "agent" ? windows.find((w) => w.id === t.id || w.sessions?.includes(t.id)) : undefined;
+    // Each agent lives in its project's window: the window that shows it, else the one this
+    // window's onPick decides (here for its own project's agents, their project's otherwise).
+    void where;
     if (t.kind === "window") void invoke("window_focus", { label: t.label });
-    else if (t.kind === "new-window") void invoke("grid_new", { sessions: [] });
-    else if (t.kind === "agent" && where === "window" && !holder) void invoke("float_open", { sessionId: t.id, title: agents.find((a) => a.id === t.id)?.name ?? "" });
-    else if (holder) {
-      if (holder.label !== here) void invoke("window_focus", { label: holder.label });
-    } else if (here === "main" || (where === "here" && t.kind === "agent")) onPick(t);
-    else void invoke("palette_pick", { target: t });
+    else if (t.kind === "new-window") void invoke("launcher_show", { view: "new-project" });
+    else if (holder && holder.label !== here) void invoke("window_focus", { label: holder.label });
+    else onPick(t);
   };
   const cards = results.filter((h) => h.section === "Windows").length;
   const onKey = (e: React.KeyboardEvent) => {
@@ -175,16 +175,8 @@ export function CommandPalette({ open, initialQuery = "", hits, agents, here, on
                 </span>
               )}
               <span>
-                <kbd className="font-sans">↵</kbd> {here === "main" ? "open" : "open in this window"}
+                <kbd className="font-sans">↵</kbd> open (an agent opens in its project's window)
               </span>
-              <span>
-                <kbd className="font-sans">⌘↵</kbd> in its own window
-              </span>
-              {here !== "main" && (
-                <span>
-                  <kbd className="font-sans">⌥↵</kbd> in the main window
-                </span>
-              )}
             </div>
           </motion.div>
         </motion.div>
@@ -201,11 +193,12 @@ async function gridsOf(windows: OpenWindow[]): Promise<Record<string, { layout: 
   await Promise.all(
     windows.map(async (w) => {
       try {
-        if (!w.id) {
-          const ui = await invoke<{ split?: unknown } | null>("ui_state_load");
+        if (w.id?.startsWith("p-")) {
+          // A project window: its grid is in its own choices (lib/ui.ts, scope).
+          const ui = await invoke<{ split?: unknown } | null>("grid_state_load", { id: `ui:${w.id}` });
           const g = ui?.split ? gridState(ui.split) : null;
           if (g && ui?.split && (ui.split as { layout?: string }).layout && g.panes.some(Boolean)) out[w.label] = { layout: (ui.split as { layout: SplitLayout }).layout, panes: g.panes };
-        } else if (w.id.startsWith("grid-")) {
+        } else if (w.id?.startsWith("grid-")) {
           const g = gridState(await invoke<unknown>("grid_state_load", { id: w.id }));
           out[w.label] = { layout: g.layout, panes: g.panes };
         }

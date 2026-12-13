@@ -243,7 +243,13 @@ const store = (order: SidebarOrder) => {
   emit("openadmiral://order", order).catch(() => {});
 };
 
-export function useSidebarOrder(agents: Agent[], cliReady: boolean, { readOnly = false } = {}) {
+/**
+ * `maintain`: this window adds newcomers to the saved order (the launcher); a project window
+ * only draws and rearranges, and follows the changes other windows make.
+ */
+export function useSidebarOrder(agents: Agent[], cliReady: boolean, opts: { readOnly?: boolean; maintain?: boolean } = {}) {
+  const readOnly = opts.readOnly ?? false;
+  const maintain = opts.maintain ?? !readOnly;
   const [order, setOrder] = useState<SidebarOrder | null>(null);
   const loaded = useRef(false);
 
@@ -254,11 +260,11 @@ export function useSidebarOrder(agents: Agent[], cliReady: boolean, { readOnly =
       .finally(() => (loaded.current = true));
   }, []);
 
+  // Every window follows the changes made in the others (the echo of its own is the same order).
   useEffect(() => {
-    if (!readOnly) return;
     const off = listen<SidebarOrder>("openadmiral://order", (e) => setOrder(e.payload));
     return () => void off.then((f) => f());
-  }, [readOnly]);
+  }, []);
 
   const save = useCallback((next: SidebarOrder) => {
     setOrder(next);
@@ -292,7 +298,7 @@ export function useSidebarOrder(agents: Agent[], cliReady: boolean, { readOnly =
   // New projects and agents go to the end, and stay there once seen. Not before the
   // CLI has answered: until then agents lack their names and would be keyed by id.
   useEffect(() => {
-    if (!order || !loaded.current || !cliReady || groups.length === 0) return;
+    if (!maintain || !order || !loaded.current || !cliReady || groups.length === 0) return;
     let changed = false;
     const projects = appendMissing(order.projects, groups.map((g) => g.key));
     if (projects.length !== order.projects.length) changed = true;
@@ -314,7 +320,7 @@ export function useSidebarOrder(agents: Agent[], cliReady: boolean, { readOnly =
       }
     }
     if (changed) save({ ...next, projects, agents: agentsOrder });
-  }, [groups, order, save, cliReady]);
+  }, [groups, order, save, cliReady, maintain]);
 
   /** Moves a top-level item (a folder on its own or a project) onto another's place. */
   const moveTop = useCallback(
