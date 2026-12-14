@@ -39,6 +39,8 @@ export type AgentActions = {
   rename: (a: Agent) => void;
   restart: (a: Agent) => void; // asks first
   float: (a: Agent) => void;
+  /** A worktree agent: archive its worktree (asks first; the agent leaves the list). */
+  archive: (a: Agent) => void;
 };
 
 const running = (a: Agent) => !!a.cli;
@@ -108,6 +110,14 @@ export function agentMenuEntries(a: Agent, actions: AgentActions, extra: { text:
       ? { id: `agent:remove:${a.id}`, text: "Remove from List — close it first", enabled: false, action: () => {} }
       : { id: `agent:remove:${a.id}`, text: "Remove from List", action: () => actions.remove(a) },
     ...(running(a) ? [{ id: `agent:close-remove:${a.id}`, text: "Close and Remove", action: () => actions.closeAndRemove(a) }] : []),
+    ...(a.session?.worktree
+      ? [
+          { separator: true as const },
+          running(a)
+            ? { id: `agent:archive:${a.id}`, text: "Archive Worktree… — close it first", enabled: false, action: () => {} }
+            : { id: `agent:archive:${a.id}`, text: "Archive Worktree…", action: () => actions.archive(a) },
+        ]
+      : []),
   ];
   if (extra.length) entries.push({ separator: true }, ...extra.map((x, i) => ({ id: `extra:${i}`, text: x.text, action: x.action })));
   return entries;
@@ -275,6 +285,20 @@ export function useLifecycle(agents: Agent[]) {
           try {
             const how = await invoke<string>("agent_force_quit", { sessionId: a.id });
             notify(how === "killed" ? `${a.name} did not stop on its own and was killed.` : `${a.name} was stopped.`);
+          } catch (e) {
+            notify(String(e), "error");
+          }
+        },
+      }),
+    archive: (a) =>
+      setConfirm({
+        title: `Archive ${a.name}'s worktree?`,
+        body: `Runs the archive script if there is one, keeps any uncommitted changes in a git ref, and removes the worktree at ${a.cwd}. Its branch stays. The agent leaves the list.`,
+        action: "Archive",
+        run: async () => {
+          try {
+            notify(await invoke<string>("workspace_archive", { cwd: a.cwd }));
+            void removeNow(a);
           } catch (e) {
             notify(String(e), "error");
           }

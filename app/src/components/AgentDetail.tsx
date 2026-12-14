@@ -1,3 +1,4 @@
+import { workspaceInfo } from "@/lib/workspace";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BranchingPathsUpLinearIcon,
@@ -135,6 +136,8 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
     return () => window.removeEventListener("openadmiral:tip", on);
   }, []);
   const hasRepo = (!!(agent.session?.repo || agent.session?.branch) || !!agent.codex) && !agent.unplugged;
+  // Run only where the repo has run scripts (Conductor's or OpenAdmiral's own).
+  const hasRun = useHasRunScripts(hasRepo ? agent.cwd : null);
   // Mission Control: the name large over the whole view, so its thumbnail says who it is.
   const mission = useMissionControl();
   // Index → Conversation: the turn to bring to the top, and the one being read.
@@ -177,7 +180,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
     const onKey = (e: KeyboardEvent) => {
       if (!active) return;
       const id = matchShortcut(e);
-      const t = id === "tab-terminal" ? "main" : id === "tab-conversation" ? "conversation" : id === "tab-artifacts" ? "artifacts" : id === "tab-changes" && hasRepo ? "changes" : id === "tab-run" && hasRepo ? "run" : undefined;
+      const t = id === "tab-terminal" ? "main" : id === "tab-conversation" ? "conversation" : id === "tab-artifacts" ? "artifacts" : id === "tab-changes" && hasRepo ? "changes" : id === "tab-run" && hasRun ? "run" : undefined;
       if (!t) return;
       e.preventDefault();
       e.stopPropagation();
@@ -288,7 +291,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
   const compact = !!pane;
   const dense = compact && !!denseOption;
   // Changes: what the agent changed in its git checkout (components/ChangesView.tsx).
-  const tabs = hasRepo ? (["main", "conversation", "artifacts", "changes", "run"] as const) : (["main", "conversation", "artifacts"] as const);
+  const tabs = hasRepo ? (hasRun ? (["main", "conversation", "artifacts", "changes", "run"] as const) : (["main", "conversation", "artifacts", "changes"] as const)) : (["main", "conversation", "artifacts"] as const);
   const TAB_LABEL = { main: attached || (agent.attachable && agent.live) ? "Terminal" : "Session", conversation: "Conversation", artifacts: "Artifacts", changes: "Changes", run: "Run" } as const;
   const tabIcons = (
     <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-line/70 p-0.5">
@@ -439,7 +442,7 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
           )}
           {tab === "run" && hasRepo && (
             <div className="min-h-0 flex-1" style={textScale !== 1 ? { zoom: textScale } : undefined}>
-              <RunView agent={agent} active={tab === "run"} onError={onError} onNotice={onNotice} onConfirm={onConfirm} onArchived={() => actions.remove(agent)} />
+              <RunView agent={agent} active={tab === "run"} onError={onError} onNotice={onNotice} />
             </div>
           )}
           {tab === "changes" && hasRepo && (
@@ -1059,4 +1062,24 @@ function NameCard({ agent }: { agent: Agent }) {
       </div>
     </div>
   );
+}
+
+/** Whether a checkout has run scripts, read once per folder. */
+const runScripts = new Map<string, Promise<boolean>>();
+function useHasRunScripts(cwd: string | null) {
+  const [has, setHas] = useState<{ cwd: string; has: boolean }>();
+  useEffect(() => {
+    if (!cwd) return;
+    let p = runScripts.get(cwd);
+    if (!p) {
+      p = workspaceInfo(cwd).then((i) => i.scripts.run.length > 0, () => false);
+      runScripts.set(cwd, p);
+    }
+    let live = true;
+    void p.then((h) => live && setHas({ cwd, has: h }));
+    return () => {
+      live = false;
+    };
+  }, [cwd]);
+  return !!cwd && has?.cwd === cwd && has.has;
 }

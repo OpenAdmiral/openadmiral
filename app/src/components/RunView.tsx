@@ -1,4 +1,4 @@
-import { ArchiveLinearIcon, PlayLinearIcon, RefreshLinearIcon, SquareShareLineLinearIcon, StopLinearIcon } from "@solar-icons/react";
+import { PlayLinearIcon, RefreshLinearIcon, SquareShareLineLinearIcon, StopLinearIcon } from "@solar-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
@@ -12,9 +12,6 @@ type Props = {
   active: boolean;
   onError: (m: string) => void;
   onNotice: (m: string) => void;
-  onConfirm: (c: { title: string; body: string; action: string; run: () => Promise<void> }) => void;
-  /** After archiving: the agent leaves the list. */
-  onArchived: () => void;
 };
 
 /** Run actions started in this window, per agent, so switching tabs keeps them. */
@@ -23,9 +20,9 @@ const started = new Map<string, Set<string>>();
 /**
  * The Run tab: the repo's run scripts (Conductor's `.conductor/settings.toml` or
  * `conductor.json`, else OpenAdmiral's own), each in a terminal of its own with the
- * workspace's variables and ports; the preview to open; setup again; and archiving.
+ * workspace's variables and ports; the preview to open; setup again. Archiving a worktree is in the agent's menu.
  */
-export function RunView({ agent, active, onError, onNotice, onConfirm, onArchived }: Props) {
+export function RunView({ agent, active, onError, onNotice }: Props) {
   const [info, setInfo] = useState<WorkspaceInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState<Set<string>>(() => started.get(agent.id) ?? new Set());
@@ -65,24 +62,7 @@ export function RunView({ agent, active, onError, onNotice, onConfirm, onArchive
     set(next);
   };
 
-  const archive = () =>
-    onConfirm({
-      title: `Archive ${agent.name}'s worktree?`,
-      body: `Runs the archive script if there is one, keeps any uncommitted changes in a git ref, and removes the worktree at ${info.path}. Its branch stays. The agent leaves the list.`,
-      action: "Archive",
-      run: async () => {
-        for (const r of running) await invoke("pty_kill", { key: runKey(agent.id, r) }).catch(() => {});
-        try {
-          onNotice(await invoke<string>("workspace_archive", { cwd: agent.cwd }));
-          onArchived();
-        } catch (e) {
-          onError(String(e));
-        }
-      },
-    });
-
   const action = scripts.run.find((a) => a.id === shown);
-  const live = (agent.codex ? agent.codex.running : !!agent.cli) && agent.status !== "ended";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -129,16 +109,6 @@ export function RunView({ agent, active, onError, onNotice, onConfirm, onArchive
         {!conductor && (
           <button onClick={() => setEditing((x) => !x)} className="rounded-md px-2 py-1 text-ink-2 hover:bg-line hover:text-ink">
             Scripts…
-          </button>
-        )}
-        {info.worktree && (
-          <button
-            onClick={archive}
-            disabled={live}
-            title={live ? "Close the agent first" : "Archive this worktree"}
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-ink-2 hover:bg-line hover:text-ink disabled:opacity-40"
-          >
-            <ArchiveLinearIcon size={14} /> Archive
           </button>
         )}
       </div>
