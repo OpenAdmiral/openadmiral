@@ -1,5 +1,5 @@
-import { AltArrowDownLinearIcon, ChatRoundDotsLinearIcon, CodeLinearIcon } from "@solar-icons/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AltArrowDownLinearIcon } from "@solar-icons/react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Transcript, Turn } from "@/lib/transcript";
 import { ago, cn } from "@/lib/utils";
 
@@ -18,56 +18,62 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-sm bg-amber-300/60 px-0.5 text-ink dark:bg-amber-400/40">{p}</mark> : p))}</>;
 }
 
-/** The session's conversation, one card per prompt, newest at the bottom. */
+type Entry = { key: string; turn?: number; at: number; kind: "prompt" | "command" | "reply" | "sent" | "received" | "permission"; text: string; meta?: string; source?: string };
+
+const DOT: Record<Entry["kind"], string> = {
+  prompt: "bg-brand-500",
+  command: "bg-gray-400",
+  reply: "bg-emerald-500",
+  sent: "bg-violet-500",
+  received: "bg-sky-500",
+  permission: "bg-amber-500",
+};
+
 /**
- * The prompt index in the right column: one compact card per prompt, newest at
- * the bottom. A click (or ↑/↓ and Enter) jumps the Conversation tab to that
- * turn; the turn being read there stays highlighted here.
+ * The inspector's Activity: the whole session as a timeline, newest first. Each prompt and
+ * the reply it got (from the transcript), plus what only the plugin sees (messages sent to
+ * and from other agents, permissions asked). A search goes through every prompt and reply;
+ * a click opens that turn in the Conversation tab, and the turn being read there is marked.
  */
-export function Conversation({ transcript, running, now, active, onJump }: { transcript: Transcript; running: boolean; now: number; active: number | null; onJump: (index: number) => void }) {
+export function ActivityFeed({ transcript, activity, running, now, active, onJump }: { transcript: Transcript; activity: { at: number; kind: string; text: string }[]; running: boolean; now: number; active: number | null; onJump: (index: number) => void }) {
   const [q, setQ] = useState("");
-  const [focus, setFocus] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
   const { turns, loading, found } = transcript;
+  const last = turns.at(-1)?.index;
+
+  const entries = useMemo(() => {
+    const out: Entry[] = [];
+    const starts: { at: number; index: number }[] = [];
+    for (const t of turns) {
+      const at = t.at ? Date.parse(t.at) : NaN;
+      if (!Number.isNaN(at)) starts.push({ at, index: t.index });
+      const meta = [t.tools.length ? `${t.tools.length} tool${t.tools.length > 1 ? "s" : ""}` : "", duration(t)].filter(Boolean).join(" · ");
+      out.push({ key: `p${t.index}`, turn: t.index, at: Number.isNaN(at) ? 0 : at, kind: t.kind === "prompt" ? "prompt" : "command", text: t.prompt, meta, source: t.source });
+      const reply = t.reply.trim();
+      if (reply) out.push({ key: `r${t.index}`, turn: t.index, at: t.endAt ? Date.parse(t.endAt) : Number.isNaN(at) ? 0 : at + 1, kind: "reply", text: reply.replace(/\s+/g, " ") });
+    }
+    // Only what the transcript does not have: agent-to-agent messages, permissions.
+    const turnOf = (at: number) => starts.filter((s) => s.at <= at + 1000).at(-1)?.index;
+    for (const a of activity) {
+      if (a.kind !== "sent" && a.kind !== "received" && a.kind !== "permission") continue;
+      out.push({ key: `a${a.at}${a.text}`, turn: turnOf(a.at), at: a.at, kind: a.kind, text: a.text });
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }, [turns, activity]);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return needle ? turns.filter((t) => t.prompt.toLowerCase().includes(needle) || t.reply.toLowerCase().includes(needle)) : turns;
-  }, [turns, q]);
-  const last = turns.at(-1)?.index;
+    return needle ? entries.filter((e) => e.text.toLowerCase().includes(needle)) : entries;
+  }, [entries, q]);
 
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && atBottom.current && !q && active === null) el.scrollTop = el.scrollHeight;
-  }, [turns, q, active]);
-
-  // Keep the card of the turn being read (or the keyboard focus) in view.
+  // The turn being read in the Conversation tab stays in view.
   useEffect(() => {
-    const target = focus ?? active;
-    if (target === null) return;
-    scroller.current?.querySelector(`[data-turn="${target}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [focus, active]);
-
-  const onKey = (e: React.KeyboardEvent) => {
-    const ids = shown.map((t) => t.index);
-    if (!ids.length) return;
-    const i = focus === null ? ids.length : ids.indexOf(focus);
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setFocus(ids[Math.min(ids.length - 1, i + 1)]);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setFocus(ids[Math.max(0, (i === -1 ? ids.length : i) - 1)]);
-    } else if (e.key === "Enter" && focus !== null) {
-      e.preventDefault();
-      onJump(focus);
-    }
-  };
+    if (active === null) return;
+    scroller.current?.querySelector(`[data-turn="${active}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [active]);
 
   return (
-    // The body of the inspector's "Prompts" block; its header (title, count) is the block's.
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-line px-3 pb-2">
         <input
           value={q}
@@ -76,75 +82,46 @@ export function Conversation({ transcript, running, now, active, onJump }: { tra
           className="h-7 w-full rounded-md border border-line-strong bg-canvas px-2 text-xs text-ink placeholder:text-ink-3 transition-all duration-200 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25"
         />
       </div>
-      <div
-        ref={scroller}
-        tabIndex={0}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-        className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 outline-none"
-      >
-        {loading ? (
-          <p className="px-2 py-3 text-xs text-ink-3">Reading the transcript…</p>
-        ) : !found ? (
-          <p className="px-2 py-3 text-xs text-ink-3">No transcript for this session yet.</p>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+        {loading && entries.length === 0 ? (
+          <p className="px-1 text-xs text-ink-3">Reading the transcript…</p>
+        ) : !found && entries.length === 0 ? (
+          <p className="px-1 text-xs text-ink-3">No transcript for this session yet.</p>
         ) : shown.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-ink-3">{q ? "Nothing matches." : "No prompts yet."}</p>
+          <p className="px-1 text-xs text-ink-3">{q ? "Nothing matches." : "Nothing yet."}</p>
         ) : (
-          shown.map((t) => (
-            <Card
-              key={t.index}
-              turn={t}
-              q={q.trim()}
-              active={active === t.index}
-              focused={focus === t.index}
-              live={running && t.index === last}
-              now={now}
-              onClick={() => {
-                setFocus(t.index);
-                onJump(t.index);
-              }}
-            />
-          ))
+          <ol className="relative ml-[5px] border-l border-line">
+            {shown.map((e) => {
+              const isActive = e.turn !== undefined && e.turn === active;
+              const live = running && e.turn === last && (e.kind === "prompt" || e.kind === "command");
+              return (
+                <li
+                  key={e.key}
+                  data-turn={e.kind === "prompt" || e.kind === "command" ? e.turn : undefined}
+                  onClick={() => e.turn !== undefined && onJump(e.turn)}
+                  className={cn("relative rounded-r-md py-1 pr-1 pl-3.5 text-xs leading-5", e.turn !== undefined && "cursor-pointer hover:bg-line/70", isActive && "bg-brand-500/[0.07]")}
+                >
+                  <span className={cn("absolute top-[11px] -left-[3.5px] size-[6px] rounded-full ring-2 ring-canvas", DOT[e.kind], live && "animate-breathe")} />
+                  <div className="flex gap-2">
+                    <span className={cn("line-clamp-2 flex-1", e.kind === "prompt" ? "text-ink" : "text-ink-2", e.kind === "command" && "font-mono text-[11px]")}>
+                      <Highlight text={e.text} q={q.trim()} />
+                    </span>
+                    {e.at > 0 && <span className="shrink-0 text-[11px] text-ink-3 tabular" title={new Date(e.at).toLocaleString()}>{ago(e.at, now)}</span>}
+                  </div>
+                  {(e.meta || e.source || live) && (
+                    <div className="flex items-center gap-2 text-[10px] text-ink-3 tabular">
+                      {e.source && <span className="rounded bg-brand-500/12 px-1 font-semibold text-brand-700 dark:text-brand-300">{e.source === "queue" ? "queued" : e.source}</span>}
+                      {e.meta && <span>{e.meta}</span>}
+                      {live && <span className="font-semibold text-brand-600 dark:text-brand-400">running</span>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
     </div>
-  );
-}
-
-function Card({ turn: t, q, active, focused, live, now, onClick }: { turn: Turn; q: string; active: boolean; focused: boolean; live: boolean; now: number; onClick: () => void }) {
-  const at = t.at ? Date.parse(t.at) : undefined;
-  return (
-    <article
-      data-turn={t.index}
-      className={cn(
-        "relative overflow-hidden rounded-lg border transition-colors duration-200",
-        active ? "border-brand-500/40 bg-brand-500/[0.07]" : "border-transparent hover:bg-line/70",
-        focused && !active && "ring-1 ring-brand-500/50",
-      )}
-    >
-      {(live || active) && <span className={cn("absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand-500", live && "animate-breathe")} />}
-      <button onClick={onClick} className="flex w-full items-start gap-2 px-2.5 py-2 text-left outline-none">
-        {t.kind === "prompt" ? (
-          <ChatRoundDotsLinearIcon size={14} className={cn("mt-[3px] shrink-0", live || active ? "text-brand-500" : "text-ink-3")} />
-        ) : (
-          <CodeLinearIcon size={14} className="mt-[3px] shrink-0 text-ink-3" />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className={cn("block text-xs leading-5 text-ink line-clamp-2", t.kind !== "prompt" && "font-mono text-[11px]")}>
-            <Highlight text={t.prompt} q={q} />
-          </span>
-          <span className="mt-0.5 flex items-center gap-2 text-[10px] text-ink-3 tabular">
-            {t.source && <span className="rounded bg-brand-500/12 px-1 font-semibold text-brand-700 dark:text-brand-300">{t.source === "queue" ? "queued" : t.source}</span>}
-            {at && <span title={new Date(at).toLocaleString()}>{ago(at, now)} ago</span>}
-            {t.tools.length > 0 && <span>{t.tools.length} tool{t.tools.length > 1 ? "s" : ""}</span>}
-            {duration(t) && <span>{duration(t)}</span>}
-            {live && <span className="font-semibold text-brand-600 dark:text-brand-400">running</span>}
-          </span>
-        </span>
-      </button>
-    </article>
   );
 }
 

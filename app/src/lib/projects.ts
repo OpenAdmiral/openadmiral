@@ -90,3 +90,16 @@ export const syncOf = (projects: Project[]): ProjectSync[] =>
     working: p.agents.filter((a) => a.status === "working").length,
     waiting: p.agents.filter((a) => a.status === "waiting").length,
   }));
+
+/**
+ * When the person last used an agent: its last prompt or reply (the plugin's activity, the
+ * last finished turn), not when its file was last written (a restart rewrites every one).
+ */
+export function lastUsedAt(a: Agent): number | undefined {
+  const s = a.session;
+  if (!s) return undefined;
+  if (a.status === "working" || a.status === "waiting") return Date.now();
+  const times = (s.activity ?? []).filter((x) => x.kind === "prompt" || x.kind === "reply").map((x) => x.at);
+  if (s.lastTurn) times.push(s.lastTurn.endedAt);
+  return times.length ? Math.max(...times) : s.startedAt;
+}

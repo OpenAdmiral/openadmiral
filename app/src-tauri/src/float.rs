@@ -202,7 +202,7 @@ pub fn open_with(app: &AppHandle, session_id: &str, title: &str, frame: Option<&
     match frame {
         Some(f) => crate::windows::apply(&window, f),
         None if session_id.starts_with("p-") => {
-            let _ = window.center();
+            let _ = window.maximize();
         }
         None => {}
     }

@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BranchingPathsUpLinearIcon,
@@ -46,9 +45,9 @@ import { UpNext } from "./UpNext";
 import { pending, type QueueEntry } from "@/lib/queue";
 import { BlockStack } from "./Blocks";
 import type { AdmiralRequest } from "@/lib/admiral";
-import { Conversation } from "./Conversation";
+import { ActivityFeed } from "./Conversation";
 import { matchShortcut } from "@/lib/shortcuts";
-import { pickTasks, useTranscript, type TranscriptTask, type Turn } from "@/lib/transcript";
+import { pickTasks, useTranscript, type TranscriptTask } from "@/lib/transcript";
 import { Chip, Meter, STATUS_LABEL } from "./primitives";
 import { StatusIcon } from "./StatusIcon";
 import { hasNow, NowPanel } from "./Progress";
@@ -264,18 +263,12 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
                 ),
               },
               {
+                // "prompts": the id the Prompts block had, so its place and state carry over.
                 id: "prompts",
-                title: "Prompts",
+                title: "Activity",
                 grow: true,
                 aside: transcript.turns.length || undefined,
-                body: <Conversation transcript={transcript} running={agent.status === "working"} now={now} active={tab === "conversation" ? reading : null} onJump={showTurn} />,
-              },
-              {
-                id: "activity",
-                title: "Activity",
-                defaultCollapsed: true,
-                aside: s?.activity?.length || undefined,
-                body: <div className="px-3 pb-3"><Activity session={s} now={now} turns={transcript.turns} onJump={showTurn} /></div>,
+                body: <ActivityFeed transcript={transcript} activity={s?.activity ?? []} running={agent.status === "working"} now={now} active={tab === "conversation" ? reading : null} onJump={showTurn} />,
               },
             ]}
           />
@@ -874,62 +867,6 @@ function Tasks({ tasks, session }: { tasks: TranscriptTask[]; session: AdmiralSe
     </div>
   );
 }
-
-const KIND_DOT: Record<string, string> = {
-  prompt: "bg-brand-500",
-  tool: "bg-gray-400",
-  reply: "bg-emerald-500",
-  sent: "bg-violet-500",
-  received: "bg-sky-500",
-  permission: "bg-amber-500",
-};
-
-/**
- * What the agent did, newest first. Each line opens the Conversation tab at the turn it
- * belongs to (the last prompt sent before it).
- */
-function Activity({ session, now, turns, onJump }: { session?: AdmiralSession; now: number; turns: Turn[]; onJump: (index: number) => void }) {
-  const items = [...(session?.activity ?? [])].reverse().slice(0, 25);
-  const starts = turns.map((t) => (t.at ? Date.parse(t.at) : NaN));
-  const turnOf = (at: number) => {
-    let found = -1;
-    starts.forEach((s, i) => {
-      if (!Number.isNaN(s) && s <= at + 1000) found = i;
-    });
-    return found >= 0 ? turns[found].index : undefined;
-  };
-  return (
-    <>
-      {items.length === 0 ? (
-        <p className="px-1 text-xs text-ink-3">Nothing yet.</p>
-      ) : (
-        <ol className="relative ml-[5px] border-l border-line">
-          <AnimatePresence initial={false}>
-            {items.map((it) => (
-              <motion.li
-                key={`${it.at}-${it.text}`}
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={cn("relative pb-2 pl-3.5 text-xs leading-5", turnOf(it.at) !== undefined && "cursor-pointer rounded-r-md hover:bg-ink/[0.04]")}
-                onClick={() => {
-                  const i = turnOf(it.at);
-                  if (i !== undefined) onJump(i);
-                }}
-              >
-                <span className={cn("absolute top-[7px] -left-[3.5px] size-[6px] rounded-full ring-2 ring-canvas", KIND_DOT[it.kind] ?? "bg-gray-400")} />
-                <div className="flex gap-2">
-                  <span className={cn("line-clamp-2 flex-1 text-ink-2", it.kind === "tool" && "font-mono text-[11px]")}>{it.text}</span>
-                  <span className="shrink-0 text-[11px] text-ink-3 tabular">{ago(it.at, now)}</span>
-                </div>
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </ol>
-      )}
-    </>
-  );
-}
-
 
 /** A session found running without the plugin: what OpenAdmiral can and cannot do, and how to connect it. */
 function Unplugged({ agent, installed }: { agent: Agent; installed: boolean }) {

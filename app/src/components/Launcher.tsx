@@ -38,7 +38,7 @@ import { MentionAgents } from "@/lib/mention";
 import { welcomeDecision } from "@/lib/onboarding";
 import { useSidebarOrder } from "@/lib/order";
 import { pluginBehind, reloadPlugin, usePluginChangedAt } from "@/lib/plugin";
-import { projectOfAgent, projectsOf, syncOf, type Project } from "@/lib/projects";
+import { lastUsedAt, projectOfAgent, projectsOf, syncOf, type Project } from "@/lib/projects";
 import { pending, useQueueJanitor, type SchedulerEvent } from "@/lib/queue";
 import { recentOrder, useSortMode } from "@/lib/recent";
 import { useRename } from "@/lib/rename";
@@ -47,7 +47,7 @@ import { matchShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { useStarPrompt } from "@/lib/star";
 import { useUiState } from "@/lib/ui";
 import { UnderwayContext, useUnderway } from "@/lib/underway";
-import { cn, setProjectOrder } from "@/lib/utils";
+import { ago, cn, setProjectOrder } from "@/lib/utils";
 import { useWhere, WhereContext } from "@/lib/where";
 import { popupMenu } from "@/lib/menu";
 
@@ -89,7 +89,7 @@ export function Launcher() {
   const { agents: rawAgents, rateLimits, now, cliReady, queues, artifacts, requests, loaded, superseded, pluginInstalled } = useAdmiral();
   const [view, setView] = useState<View>({ kind: "projects" });
   const [sheet, setSheet] = useState<false | { cwd?: string }>(false);
-  const [newProject, setNewProject] = useState<false | { folder?: string }>(false);
+  const [newProject, setNewProject] = useState<false | { folder?: string; edit?: string }>(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [about, setAbout] = useState(false);
   const [palette, setPalette] = useState<false | string>(false);
@@ -420,6 +420,7 @@ export function Launcher() {
                         pluginInstalled={pluginInstalled}
                         ready={order.ready && cliReady}
                         onNewProject={(folder) => setNewProject({ folder })}
+                        onEdit={(p) => setNewProject({ edit: p.id })}
                         onNewAgent={(cwd) => setSheet({ cwd })}
                         onView={(kind) => setView({ kind })}
                         scheduledCount={scheduledCount}
@@ -468,6 +469,7 @@ export function Launcher() {
               <NewProjectSheet
                 open={!!newProject}
                 initialFolder={newProject ? newProject.folder : undefined}
+                editing={newProject && newProject.edit ? projects.find((p) => p.id === newProject.edit) : undefined}
                 onClose={() => setNewProject(false)}
                 agents={agents}
                 projects={projects}
@@ -496,6 +498,7 @@ function ProjectsHome({
   ready,
   scheduledCount,
   onNewProject,
+  onEdit,
   onNewAgent,
   onView,
   onRemove,
@@ -509,6 +512,7 @@ function ProjectsHome({
   ready: boolean;
   scheduledCount: number;
   onNewProject: (folder?: string) => void;
+  onEdit: (p: Project) => void;
   onNewAgent: (cwd?: string) => void;
   onView: (kind: "queue" | "costs") => void;
   onRemove: (p: Project) => void;
@@ -540,7 +544,7 @@ function ProjectsHome({
           { separator: true },
           { id: `project:new-agent:${p.id}`, text: "New Agent in It…", action: () => onNewAgent(p.folders[0]) },
           ...(p.kind === "space"
-            ? [{ id: `project:rename:${p.id}`, text: "Rename…", action: () => setRenaming(p.id) }, { separator: true } as const, { id: `project:remove:${p.id}`, text: "Remove Project…", action: () => onRemove(p) }]
+            ? [{ id: `project:edit:${p.id}`, text: "Edit Name, Folders and Logo…", action: () => onEdit(p) }, { id: `project:rename:${p.id}`, text: "Rename…", action: () => setRenaming(p.id) }, { separator: true } as const, { id: `project:remove:${p.id}`, text: "Remove Project…", action: () => onRemove(p) }]
             : [{ separator: true } as const, { id: `project:make:${p.id}`, text: "Make It a Project…", action: () => onNewProject(p.key) }]),
         ]);
       }}
@@ -645,7 +649,7 @@ function DockIconsToggle() {
       />
       <span>
         <span className="font-medium text-ink">An icon in the Dock for each open project</span>
-        <span className="block text-xs text-ink-3">Its logo or initial with OpenAdmiral's mark in the corner; a click brings its window forward, and its badge counts who needs you. Keep one in the Dock to open the project from there.</span>
+        <span className="block text-xs text-ink-3">OpenAdmiral's icon cut in two, with the project's logo or initials in one half; a click brings its window forward, and its badge counts who needs you. Keep one in the Dock to open the project from there.</span>
       </span>
     </label>
   );
@@ -662,10 +666,21 @@ function Stat({ value, label, onClick }: { value: string; label: string; onClick
 
 const AGENTS_SHOWN = 5;
 
+/** What a row's state means, on hover: when it was last used, and why one is stopped. */
+function rowTip(a: Agent) {
+  const at = lastUsedAt(a);
+  const when = at ? `Last used ${new Date(at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+  if (a.status === "ended")
+    return `${when ? `${when}. ` : ""}Stopped: its Claude Code process is gone (the Mac restarted, or it was closed), and Claude Code did not start it again. Opening it resumes the same conversation.`;
+  if (a.status === "idle") return `${when ? `${when}. ` : ""}Idle: its process is running, waiting for a prompt.`;
+  return when;
+}
+
 function ProjectCard({ project: p, n, index, open, renaming, onRenamed, onMenu }: { project: Project; n: number; index: number; open: boolean; renaming: boolean; onRenamed: (name: string) => void; onMenu: (e: React.MouseEvent) => void }) {
-  // Who needs you first, then who works, then the rest; ended ones last.
+  // Who needs you first, then who works, then the rest; ended ones last. Within each, the
+  // most recently used first.
   const rank = (a: Agent) => (a.status === "waiting" ? 0 : a.status === "working" ? 1 : a.status === "ended" ? 3 : 2);
-  const list = [...p.agents].sort((a, b) => rank(a) - rank(b));
+  const list = [...p.agents].sort((a, b) => rank(a) - rank(b) || (lastUsedAt(b) ?? 0) - (lastUsedAt(a) ?? 0));
   const color = colorOf(p);
   return (
     <motion.div
@@ -706,10 +721,24 @@ function ProjectCard({ project: p, n, index, open, renaming, onRenamed, onMenu }
       </div>
       <div className="mt-2.5 mb-3 space-y-0.5">
         {list.slice(0, AGENTS_SHOWN).map((a) => (
-          <button key={a.id} onClick={() => openProject(p.id, a.id)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] text-ink-2 transition-colors hover:bg-line hover:text-ink">
+          <button
+            key={a.id}
+            onClick={() => openProject(p.id, a.id)}
+            title={rowTip(a)}
+            className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] text-ink-2 transition-colors hover:bg-line hover:text-ink"
+          >
             <StatusIcon status={a.status} />
-            <span className={cn("min-w-0 flex-1 truncate", a.status === "ended" && "text-ink-3")}>{a.name}</span>
-            {a.status === "waiting" && <span className="shrink-0 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">needs you</span>}
+            <span className={cn("min-w-0 flex-1 truncate", a.status === "ended" && "text-ink-3")}>
+              {a.name}
+              {a.twin && <span className="ml-1.5 font-mono text-[10.5px] text-ink-3">{a.twin}</span>}
+            </span>
+            {a.status === "waiting" ? (
+              <span className="shrink-0 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">needs you</span>
+            ) : a.status === "working" ? (
+              <span className="shrink-0 text-[10.5px] font-semibold text-brand-600 dark:text-brand-400">working</span>
+            ) : (
+              lastUsedAt(a) && <span className="shrink-0 text-[11px] text-ink-3 tabular">{ago(lastUsedAt(a))}</span>
+            )}
           </button>
         ))}
         {list.length > AGENTS_SHOWN && <div className="px-1.5 pt-0.5 text-[11.5px] text-ink-3">and {list.length - AGENTS_SHOWN} more</div>}

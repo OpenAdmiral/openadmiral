@@ -20,6 +20,8 @@ type Props = {
   spaces: Spaces;
   /** A folder to start from ("Make a project" on a folder). */
   initialFolder?: string;
+  /** A project to edit instead: its name, folders and logo, in one step. */
+  editing?: Project;
   /** Done: the new project's id (`space-<id>`), and whether to start a new agent in it. */
   onCreated: (o: { projectId: string; folder?: string; newAgent: boolean; select?: string }) => void;
 };
@@ -29,7 +31,7 @@ type Props = {
  * 2) its agents: the ones that run in those folders come checked, any other can join, and a
  * new one can start. Its window opens at the end.
  */
-export function NewProjectSheet({ open: isOpen, onClose, agents, projects, spaces, initialFolder, onCreated }: Props) {
+export function NewProjectSheet({ open: isOpen, onClose, agents, projects, spaces, initialFolder, editing, onCreated }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [folders, setFolders] = useState<string[]>([]);
@@ -55,11 +57,39 @@ export function NewProjectSheet({ open: isOpen, onClose, agents, projects, space
     setError(null);
     setBusy(false);
     setSite("");
+    if (editing) {
+      setFolders(editing.groups.map((g) => g.key));
+      setName(editing.name);
+      return;
+    }
     const f = initialFolder ? [initialFolder] : [];
     setFolders(f);
     setName(initialFolder ? (known.find((k) => k.key === initialFolder)?.label ?? basename(initialFolder)) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialFolder]);
+  }, [isOpen, initialFolder, editing?.id]);
+
+  // Editing: the name, the logo (a new website only), and folders in or out.
+  const save = async () => {
+    if (!editing?.spaceId || busy) return;
+    if (!name.trim()) return setError("Give the project a name.");
+    setBusy(true);
+    try {
+      const id = editing.spaceId;
+      const icon = site.trim() ? await invoke<string>("fetch_favicon", { url: site.trim() }).catch(() => undefined) : undefined;
+      if (site.trim() && !icon) {
+        setBusy(false);
+        return setError("No logo found on that website.");
+      }
+      spaces.update(id, { name: name.trim(), ...(icon ? { icon } : {}) });
+      const before = editing.groups.map((g) => g.key);
+      for (const f of folders) if (!before.includes(f)) spaces.place(f, id);
+      for (const f of before) if (!folders.includes(f)) spaces.place(f, null);
+      onClose();
+    } catch (e) {
+      setError(String(e));
+      setBusy(false);
+    }
+  };
 
   // Step 2 starts with the agents of the chosen folders checked.
   const live = agents.filter((a) => !a.unplugged);
@@ -129,20 +159,22 @@ export function NewProjectSheet({ open: isOpen, onClose, agents, projects, space
             className="w-[560px] rounded-2xl border border-line-strong bg-canvas p-5 shadow-xl"
             onKeyDown={(e) => {
               if (e.key === "Escape") onClose();
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void (step === 1 ? goTo2() : create(false));
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void (editing ? save() : step === 1 ? goTo2() : create(false));
             }}
           >
             <div className="mb-1 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-semibold tracking-[0.08em] text-ink-3 uppercase">Step {step} of 2</div>
-                <h2 className="text-lg font-semibold text-ink">{step === 1 ? "Create a project" : "Add its agents"}</h2>
+                {!editing && <div className="text-[11px] font-semibold tracking-[0.08em] text-ink-3 uppercase">Step {step} of 2</div>}
+                <h2 className="text-lg font-semibold text-ink">{editing ? `Edit ${editing.name}` : step === 1 ? "Create a project" : "Add its agents"}</h2>
               </div>
               <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-ink-3 hover:bg-line hover:text-ink">
                 <CloseCircleLinearIcon size={20} />
               </button>
             </div>
             <p className="mb-4 text-sm text-ink-3">
-              {step === 1
+              {editing
+                ? "Its folders: the agents working in them belong to the project. A folder taken out goes back to the list on its own."
+                : step === 1
                 ? "A project gets a window of its own, with its agents and its grid, and its own icon in the Dock."
                 : "Agents working in its folders join it, and so does every new one started there. Pick others to bring along."}
             </p>
@@ -177,7 +209,7 @@ export function NewProjectSheet({ open: isOpen, onClose, agents, projects, space
                 </div>
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold text-ink-2">
-                    Website <span className="font-normal text-ink-3">(optional, for its logo)</span>
+                    Website <span className="font-normal text-ink-3">{editing ? "(to take a new logo from)" : "(optional, for its logo)"}</span>
                   </span>
                   <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="acme.com" className={input} />
                 </label>
@@ -214,7 +246,11 @@ export function NewProjectSheet({ open: isOpen, onClose, agents, projects, space
                 <span />
               )}
               <div className="flex gap-2">
-                {step === 1 ? (
+                {editing ? (
+                  <button disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 disabled:opacity-60">
+                    {busy ? "Saving…" : "Save"}
+                  </button>
+                ) : step === 1 ? (
                   <button onClick={goTo2} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700">
                     Next
                   </button>

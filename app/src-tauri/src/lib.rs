@@ -1656,8 +1656,7 @@ pub fn run() {
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
                 let started = Mutex::new(HashMap::<String, PathBuf>::new());
                 tauri::WebviewWindowBuilder::from_config(app, &config)?
-                    // The launcher: a window of its own size, in the middle of the screen
-                    // (where it was, once moved: windows::restore).
+                    // Centered until windows::restore puts it on its screen, filling it.
                     .center()
                     .on_download(move |webview, event| {
                         match event {

@@ -157,13 +157,12 @@ fn screens(app: &AppHandle) -> Vec<Screen> {
         .collect()
 }
 
+/// Back on the screen it was on. The launcher and project windows always open filling the
+/// screen (zoomed, not full screen): the saved size only says which screen.
 pub fn apply(w: &WebviewWindow, f: &Frame) {
-    if !f.zoomed && !f.full {
-        let _ = w.unmaximize();
-    }
     let _ = w.set_size(LogicalSize::new(f.w, f.h));
     let _ = w.set_position(LogicalPosition::new(f.x, f.y));
-    if f.zoomed {
+    if !f.full {
         let _ = w.maximize();
     }
     if f.full {
@@ -173,10 +172,17 @@ pub fn apply(w: &WebviewWindow, f: &Frame) {
 
 /// At start, with the main window built: everything back where it was.
 pub fn restore(app: &AppHandle) {
-    let Some(saved) = path(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str::<Saved>(&s).ok()) else { return };
+    let Some(saved) = path(app).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str::<Saved>(&s).ok()) else {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.maximize();
+        }
+        return;
+    };
     let screens = screens(app);
     if let (Some(f), Some(w)) = (saved.main.filter(|f| reachable(f, &screens)), app.get_webview_window("main")) {
         apply(&w, &f);
+    } else if let Some(w) = app.get_webview_window("main") {
+        let _ = w.maximize();
     }
     with_frames(|m| *m = saved.projects.clone());
     // Project windows and views come back; an agent's own window and the old grid windows
