@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import type { Project } from "./projects";
+import { logoShape } from "./logo";
 import { projectColor } from "./utils";
 
 /** A CSS color (a variable too) as the browser resolves it, for drawing on a canvas. */
@@ -40,9 +41,9 @@ function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number,
 }
 
 /**
- * A project's Dock icon, 512 px: its logo (on white) or its initial (on its color), in the
- * shape of a macOS icon, with OpenAdmiral's icon in the bottom right corner so it reads as
- * part of OpenAdmiral.
+ * A project's Dock icon, 512 px: OpenAdmiral's icon, cut on the diagonal. The top left half
+ * is OpenAdmiral (its mark, centered in that half), the bottom right half the project: its
+ * logo, full size on its own background, or its initials on its color.
  */
 export async function drawDockIcon(p: Pick<Project, "name" | "color" | "icon">): Promise<Uint8Array> {
   const S = 512;
@@ -50,71 +51,98 @@ export async function drawDockIcon(p: Pick<Project, "name" | "color" | "icon">):
   canvas.width = canvas.height = S;
   const c = canvas.getContext("2d")!;
   const color = resolve(p.color ?? projectColor(p.name));
-  // The macOS icon grid: an 824/1024 square with rounded corners, a soft shadow.
+  // The macOS icon grid, as OpenAdmiral's own icon is drawn on it.
   const inset = 50, size = S - inset * 2, r = size * 0.225;
+  const shape = () => roundRect(c, inset, inset, size, size, r);
+  // Which side of the diagonal from the top right corner to the bottom left one.
+  const half = (lower: boolean) => {
+    c.beginPath();
+    if (lower) {
+      c.moveTo(S, 0);
+      c.lineTo(S, S);
+      c.lineTo(0, S);
+    } else {
+      c.moveTo(0, 0);
+      c.lineTo(S, 0);
+      c.lineTo(0, S);
+    }
+    c.closePath();
+  };
+  // The shape, with the soft shadow of a macOS icon, in OpenAdmiral's navy.
   c.save();
   c.shadowColor = "rgba(0,0,0,0.28)";
   c.shadowBlur = 18;
   c.shadowOffsetY = 8;
-  roundRect(c, inset, inset, size, size, r);
-  if (p.icon) {
-    c.fillStyle = "#ffffff";
-  } else {
-    const g = c.createLinearGradient(inset, inset, inset + size, inset + size);
-    g.addColorStop(0, shade(color, 0.22));
-    g.addColorStop(1, shade(color, -0.22));
-    c.fillStyle = g;
-  }
+  shape();
+  const navy = c.createLinearGradient(0, inset, 0, inset + size);
+  navy.addColorStop(0, "#11204a");
+  navy.addColorStop(1, "#070d22");
+  c.fillStyle = navy;
   c.fill();
   c.restore();
-  if (!p.icon) {
-    // A light sheen over the color, as macOS icons have.
-    c.save();
-    roundRect(c, inset, inset, size, size, r);
-    c.clip();
-    const sheen = c.createLinearGradient(0, inset, 0, inset + size);
-    sheen.addColorStop(0, "rgba(255,255,255,0.22)");
-    sheen.addColorStop(0.5, "rgba(255,255,255,0)");
-    sheen.addColorStop(1, "rgba(0,0,0,0.18)");
-    c.fillStyle = sheen;
-    c.fillRect(inset, inset, size, size);
-    c.restore();
-  }
-  if (p.icon) {
-    try {
-      const img = await load(p.icon);
-      const box = size * 0.62;
-      const k = Math.min(box / img.width, box / img.height);
-      const w = img.width * k, h = img.height * k;
-      c.drawImage(img, S / 2 - w / 2, S / 2 - h / 2 - 8, w, h);
-    } catch {
-      /* the initial below would be on white: leave it blank rather than unreadable */
-    }
-  } else {
-    const letters = p.name.trim().split(/[\s\-_]+/).filter(Boolean);
-    const text = (letters.length > 1 ? letters[0][0] + letters[1][0] : (letters[0] ?? "·").slice(0, 2)).toUpperCase();
-    c.fillStyle = "#ffffff";
-    c.font = `700 ${text.length > 1 ? 172 : 210}px -apple-system, "SF Pro Display", system-ui, sans-serif`;
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.shadowColor = "rgba(0,0,0,0.18)";
-    c.shadowBlur = 6;
-    c.fillText(text, S / 2, S / 2 - 6);
-    c.shadowBlur = 0;
-  }
-  // OpenAdmiral's mark: its icon, small, at the bottom right.
+  // OpenAdmiral's starburst (its small icon without the squircle), whole, in the top left half.
   try {
-    const mark = await load("/icon.png");
-    const m = 176, x = S - inset - m + 34, y = S - inset - m + 34;
+    const mark = await load("/dock-mark.svg");
     c.save();
-    c.shadowColor = "rgba(0,0,0,0.35)";
-    c.shadowBlur = 14;
-    c.shadowOffsetY = 4;
-    c.drawImage(mark, x, y, m, m);
+    shape();
+    c.clip();
+    half(false);
+    c.clip();
+    // Its starburst (centered on the icon's 1024 grid, some 300 across from its middle),
+    // on the middle of the circle that fits in the half.
+    const k = 0.34, at = inset + size * (1 - Math.SQRT1_2) + 4;
+    c.drawImage(mark, at - 512 * k, at - 512 * k, 1024 * k, 1024 * k);
     c.restore();
   } catch {
-    /* without the mark */
+    /* the navy alone */
   }
+  // The project's half.
+  c.save();
+  shape();
+  c.clip();
+  half(true);
+  c.clip();
+  const logo = p.icon ? await load(p.icon).catch(() => null) : null;
+  const look = p.icon && logo ? await logoShape(p.icon) : null;
+  if (logo && look) {
+    c.fillStyle = look.kind === "tile" ? look.edge : "#ffffff";
+    c.fillRect(0, 0, S, S);
+    // In the middle of its half; a tile's own background runs on into the half's.
+    const box = size * (look.kind === "tile" ? 0.62 : 0.4), cx = inset + size * Math.SQRT1_2 - 4;
+    const f = look.kind === "tile" ? Math.max(box / logo.width, box / logo.height) : Math.min(box / logo.width, box / logo.height);
+    const w = logo.width * f, h = logo.height * f;
+    c.drawImage(logo, cx - w / 2, cx - h / 2, w, h);
+  } else {
+    const g = c.createLinearGradient(inset, inset, inset + size, inset + size);
+    g.addColorStop(0.4, shade(color, 0.18));
+    g.addColorStop(1, shade(color, -0.25));
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    const words = p.name.trim().split(/[\s\-_]+/).filter(Boolean);
+    const text = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "·").slice(0, 2)).toUpperCase();
+    c.fillStyle = "#ffffff";
+    c.font = `700 ${text.length > 1 ? 104 : 124}px -apple-system, "SF Pro Display", system-ui, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.shadowColor = "rgba(0,0,0,0.2)";
+    c.shadowBlur = 6;
+    const cx = inset + size * Math.SQRT1_2 - 4;
+    c.fillText(text, cx, cx + 4);
+  }
+  c.restore();
+  // The cut: a thin light line, so the halves read as two.
+  c.save();
+  shape();
+  c.clip();
+  c.beginPath();
+  c.moveTo(S, 0);
+  c.lineTo(0, S);
+  c.strokeStyle = "rgba(255,255,255,0.9)";
+  c.lineWidth = 7;
+  c.shadowColor = "rgba(0,0,0,0.3)";
+  c.shadowBlur = 8;
+  c.stroke();
+  c.restore();
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
   return new Uint8Array(blob ? await blob.arrayBuffer() : new ArrayBuffer(0));
 }

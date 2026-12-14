@@ -188,6 +188,15 @@ pub fn open_with(app: &AppHandle, session_id: &str, title: &str, frame: Option<&
     #[cfg(target_os = "macos")]
     {
         builder = builder.title_bar_style(TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(14.0, 19.0));
+        // A project window is laid out like the main one: its sidebar shows the desktop
+        // through, so the window needs the same vibrancy (else the webview's white shows).
+        if session_id.starts_with("p-") {
+            use tauri::window::{Effect, EffectState, EffectsBuilder};
+            builder = builder
+                .transparent(true)
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0))
+                .effects(EffectsBuilder::new().effect(Effect::Sidebar).state(EffectState::FollowsWindowActiveState).build());
+        }
     }
     let window = builder.build().map_err(|e| e.to_string())?;
     match frame {

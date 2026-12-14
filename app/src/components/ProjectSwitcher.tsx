@@ -1,3 +1,4 @@
+import { LogoTile } from "./LogoTile";
 import { AddLinearIcon, AltArrowDownLinearIcon, WidgetLinearIcon } from "@solar-icons/react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
@@ -12,12 +13,7 @@ export const colorOf = (p: Pick<Project, "color" | "name">) => p.color ?? projec
 export function ProjectTile({ project, size = 22 }: { project: Pick<Project, "color" | "name" | "icon">; size?: number }) {
   const color = colorOf(project);
   const radius = Math.round(size * 0.32);
-  if (project.icon)
-    return (
-      <span className="grid shrink-0 place-items-center overflow-hidden bg-white shadow-[0_1px_2px_rgb(0_0_0/0.2)]" style={{ width: size, height: size, borderRadius: radius, padding: Math.max(2, size * 0.14), boxShadow: `0 0 0 1px color-mix(in srgb, ${color} 45%, transparent), 0 1px 2px rgb(0 0 0 / 0.2)` }}>
-        <img src={project.icon} alt="" draggable={false} className="size-full object-contain" />
-      </span>
-    );
+  if (project.icon) return <LogoTile src={project.icon} size={size} ring={color} />;
   return (
     <span
       className="grid shrink-0 place-items-center font-bold text-white shadow-[0_1px_2px_rgb(0_0_0/0.2),inset_0_1px_0_rgb(255_255_255/0.25)]"

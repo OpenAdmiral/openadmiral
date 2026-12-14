@@ -51,7 +51,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { id: "needs-prev", keys: [["⌘", "⌥", "⇧", "↑"]], description: "Previous agent that needs you", match: (e) => arrow(e, "ArrowUp") && e.shiftKey },
       { id: "needs-next", keys: [["⌘", "⌥", "⇧", "↓"]], description: "Next agent that needs you: waiting first, then new artifacts", match: (e) => arrow(e, "ArrowDown") && e.shiftKey },
       { id: "new-agent", keys: [["⌘", "N"]], description: "Start a new agent", match: (e) => e.metaKey && !e.altKey && !e.shiftKey && e.key === "n" },
-      { id: "close-agent", keys: [["⌘", "W"]], description: "Close the selected agent (it can be resumed later)", match: (e) => e.metaKey && !e.altKey && !e.shiftKey && e.key === "w" },
+      { id: "close-agent", keys: [["⌘", "W"]], description: "Close this window (its agents keep running)", match: (e) => e.metaKey && !e.altKey && !e.shiftKey && e.key === "w" },
     ],
   },
   {

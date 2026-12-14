@@ -81,7 +81,18 @@ mod mac {
 
     /// The project's app, made or brought up to date (name, program, icon).
     fn bundle(app: &AppHandle, p: &Project) -> Option<PathBuf> {
-        let root = dir(app)?.join(format!("{}.app", p.id));
+        // The Dock and Finder name an app by its bundle's file name, not its Info.plist:
+        // `Dock/<id>/<project name>.app`, renamed along with the project.
+        let home = dir(app)?.join(&p.id);
+        let root = home.join(format!("{}.app", file_name(&p.name, &p.id)));
+        std::fs::create_dir_all(&home).ok()?;
+        let _ = std::fs::remove_dir_all(dir(app)?.join(format!("{}.app", p.id))); // before 0.1.15
+        if !root.exists() {
+            let old = std::fs::read_dir(&home).ok().and_then(|r| r.flatten().map(|e| e.path()).find(|x| x.extension().is_some_and(|e| e == "app")));
+            if let Some(old) = old {
+                let _ = std::fs::rename(old, &root);
+            }
+        }
         let contents = root.join("Contents");
         std::fs::create_dir_all(contents.join("MacOS")).ok()?;
         std::fs::create_dir_all(contents.join("Resources")).ok()?;
@@ -116,6 +127,13 @@ mod mac {
             let _ = Command::new("/usr/bin/touch").arg(&root).status();
         }
         Some(root)
+    }
+
+    /// A project's name as a file name: no slashes or colons, never empty.
+    fn file_name(name: &str, id: &str) -> String {
+        let n: String = name.chars().map(|c| if c == '/' || c == ':' || c.is_control() { '-' } else { c }).collect();
+        let n = n.trim().trim_start_matches('.').chars().take(60).collect::<String>();
+        if n.is_empty() { id.to_string() } else { n }
     }
 
     fn start(app: &AppHandle, p: &Project) -> Option<Shim> {
@@ -190,9 +208,14 @@ mod mac {
                         with(|m| m.insert(p.id.clone(), s));
                     }
                 } else if with(|m| m.get(&p.id).is_some_and(|s| s.name != p.name)) {
-                    // Renamed: the bundle says the new name (the Dock shows it from the next start).
-                    let _ = bundle(&app, p);
-                    with(|m| m.get_mut(&p.id).map(|s| s.name = p.name.clone()));
+                    // Renamed: the Dock reads the name when the app starts, so start it again.
+                    if let Some(s) = with(|m| m.remove(&p.id)) {
+                        stop(s);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(900));
+                    if let Some(s) = start(&app, p) {
+                        with(|m| m.insert(p.id.clone(), s));
+                    }
                 }
                 let badge = if p.waiting > 0 { p.waiting.to_string() } else { String::new() };
                 with(|m| {

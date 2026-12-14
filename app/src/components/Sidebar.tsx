@@ -1,3 +1,4 @@
+import { LogoTile } from "./LogoTile";
 import {
   closestCenter,
   DndContext,
@@ -1068,14 +1069,9 @@ function SpaceHeader({
   );
 }
 
-/** A project's mark: its logo on white, else its initial on its color. */
+/** A project's mark: its logo (LogoTile), else its initial on its color. */
 export function SpaceTile({ space }: { space: Space }) {
-  if (space.icon)
-    return (
-      <span className="grid size-[22px] place-items-center overflow-hidden rounded-[7px] bg-white p-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2)]" style={{ boxShadow: `0 0 0 1px ${tint(space.color, 45)}, 0 1px 2px rgb(0 0 0 / 0.2)` }}>
-        <img src={space.icon} alt="" draggable={false} className="size-full object-contain" />
-      </span>
-    );
+  if (space.icon) return <LogoTile src={space.icon} size={22} ring={space.color} />;
   return (
     <span
       className="grid size-[22px] place-items-center rounded-[7px] text-[11px] font-bold text-white shadow-[0_1px_2px_rgb(0_0_0/0.2),inset_0_1px_0_rgb(255_255_255/0.25)]"

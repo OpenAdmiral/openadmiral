@@ -337,11 +337,14 @@ export default function App({ windowId }: { windowId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, cliReady, agents.length]);
 
-  // Land on the project's first agent.
+  // Land on the project's first agent, and again when the one shown is gone (closed, ended).
   useEffect(() => {
-    if (view || !order.ready || !cliReady || projectFlat.length === 0) return;
-    setView({ kind: "agent", id: projectFlat[0].id });
-  }, [projectFlat, order.ready, cliReady, view]);
+    if (!order.ready || !cliReady || projectFlat.length === 0) return;
+    if (view?.kind === "agent" && agents.some((a) => a.id === view.id)) return;
+    const next = projectFlat.find((a) => a.status !== "ended") ?? projectFlat[0];
+    if (view?.kind === "agent" && view.id === next.id) return;
+    setView({ kind: "agent", id: next.id });
+  }, [projectFlat, order.ready, cliReady, view, agents]);
 
   // The agent before/after the selected one, in sidebar order (no wrapping).
   const nextInOrder = (dir: 1 | -1) => {
@@ -502,11 +505,9 @@ export default function App({ windowId }: { windowId: string }) {
         "split-toggle": toggleSplit,
         "text-bigger": () => ui.stepText(1),
         "text-smaller": () => ui.stepText(-1),
-        // Close the selected agent (the app menu has no Close Window, so ⌘W is ours).
-        "close-agent": () => {
-          const a = view?.kind === "agent" ? agents.find((x) => x.id === view.id) : undefined;
-          if (a?.cli) life.actions.close(a);
-        },
+        // ⌘W closes this project's window, as in any Mac app; its agents keep running
+        // (an agent is closed from its own menu).
+        "close-agent": () => void invoke("float_close"),
       };
       if (id === "project-n") {
         e.preventDefault();

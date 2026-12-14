@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BranchingPathsUpLinearIcon,
@@ -21,7 +22,6 @@ import {
   PinBoldIcon,
   PinLinearIcon,
 } from "@solar-icons/react";
-import { AnimatePresence, motion } from "framer-motion";
 import type { Agent, AdmiralSession } from "@/lib/types";
 import { ago, branchTone, cn, compact as shortNumber, contextUsed, fillText, modelLabel, projectColor, usd } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
@@ -48,7 +48,7 @@ import { BlockStack } from "./Blocks";
 import type { AdmiralRequest } from "@/lib/admiral";
 import { Conversation } from "./Conversation";
 import { matchShortcut } from "@/lib/shortcuts";
-import { pickTasks, useTranscript, type TranscriptTask } from "@/lib/transcript";
+import { pickTasks, useTranscript, type TranscriptTask, type Turn } from "@/lib/transcript";
 import { Chip, Meter, STATUS_LABEL } from "./primitives";
 import { StatusIcon } from "./StatusIcon";
 import { hasNow, NowPanel } from "./Progress";
@@ -246,7 +246,11 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
             onOrder={layout.setBlockOrder}
             onReset={layout.resetLayout}
             blocks={[
-              { id: "tasks", title: "Tasks", aside: tasks.length ? `${tasks.filter((t) => t.status === "completed").length}/${tasks.length}` : undefined, body: <Tasks tasks={tasks} session={s} /> },
+              // Only while there is work in hand: the progress the agent reports, and a sub-task
+              // list it has not finished. Done lists of earlier turns say nothing new.
+              ...(hasNow(s) || openTasks(tasks)
+                ? [{ id: "tasks", title: "Progress", aside: openTasks(tasks) ? `${tasks.filter((t) => t.status === "completed").length}/${tasks.length}` : undefined, body: <Tasks tasks={tasks} session={s} /> }]
+                : []),
               {
                 id: "upnext",
                 title: "Up next",
@@ -266,10 +270,13 @@ export function AgentDetail({ agent, now, handoff, request, actions, closing, pr
                 aside: transcript.turns.length || undefined,
                 body: <Conversation transcript={transcript} running={agent.status === "working"} now={now} active={tab === "conversation" ? reading : null} onJump={showTurn} />,
               },
-              ...(s?.subagents?.length
-                ? [{ id: "subagents", title: "Subagents", aside: `${s.subagents.filter((a) => a.status === "running").length} running`, body: <div className="px-3 pb-3"><Subagents session={s} now={now} /></div> }]
-                : []),
-              { id: "activity", title: "Activity", defaultCollapsed: true, aside: s?.activity?.length || undefined, body: <div className="px-3 pb-3"><Activity session={s} now={now} /></div> },
+              {
+                id: "activity",
+                title: "Activity",
+                defaultCollapsed: true,
+                aside: s?.activity?.length || undefined,
+                body: <div className="px-3 pb-3"><Activity session={s} now={now} turns={transcript.turns} onJump={showTurn} /></div>,
+              },
             ]}
           />
     </aside>
@@ -826,6 +833,9 @@ function Header({
   );
 }
 
+/** A sub-task list still being worked through (some item not done). */
+const openTasks = (tasks: TranscriptTask[]) => tasks.length > 0 && tasks.some((t) => t.status !== "completed");
+
 function Tasks({ tasks, session }: { tasks: TranscriptTask[]; session: AdmiralSession | undefined }) {
   const done = tasks.filter((t) => t.status === "completed").length;
   const now = hasNow(session);
@@ -833,14 +843,12 @@ function Tasks({ tasks, session }: { tasks: TranscriptTask[]; session: AdmiralSe
     <div className="px-3 pb-3">
       {/* The main work first; the sub-tasks Claude listed apart, below. */}
       {now && (
-        <div className="mb-3 border-b border-line pb-3">
+        <div className={cn(openTasks(tasks) && "mb-3 border-b border-line pb-3")}>
           <NowPanel session={session} />
         </div>
       )}
-      {now && <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">Sub-tasks</div>}
-      {tasks.length === 0 ? (
-        <p className="px-1 text-xs text-ink-3">No sub-tasks in this session.</p>
-      ) : (
+      {now && openTasks(tasks) && <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-3">Sub-tasks</div>}
+      {!openTasks(tasks) ? null : (
         <>
           <Meter value={(done / tasks.length) * 100} tone="brand" className="mx-1 mb-2.5" />
           <ul className="max-h-44 space-y-1 overflow-y-auto">
@@ -867,45 +875,6 @@ function Tasks({ tasks, session }: { tasks: TranscriptTask[]; session: AdmiralSe
   );
 }
 
-/**
- * Running subagents first (blue pulse, time so far); finished ones below, muted,
- * labelled done/failed. Never a green dot: green means an idle session elsewhere.
- */
-function Subagents({ session, now }: { session: AdmiralSession; now: number }) {
-  const list = session.subagents ?? [];
-  const running = list.filter((a) => a.status === "running");
-  const finished = list.filter((a) => a.status !== "running").sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt));
-  const [showAll, setShowAll] = useState(false);
-  const fold = finished.length > 3 && !showAll;
-  return (
-    <ul className="space-y-1">
-      {running.map((a) => (
-        <li key={a.id} className="flex items-center gap-2 px-1 text-xs leading-5">
-          <StatusIcon status="working" size={12} tip={false} />
-          <span className="truncate font-semibold text-ink">{a.description ?? a.type ?? a.id}</span>
-          <span className="ml-auto shrink-0 text-[11px] text-ink-3 tabular" title="Running for">{ago(a.startedAt, now)}</span>
-        </li>
-      ))}
-      {fold ? (
-        <li>
-          <button onClick={() => setShowAll(true)} className="px-1 text-[11px] text-ink-3 hover:text-ink">
-            {finished.length} finished
-          </button>
-        </li>
-      ) : (
-        finished.map((a) => (
-          <li key={a.id} className="flex items-center gap-2 px-1 text-xs leading-5 text-ink-3">
-            <span className="size-2 shrink-0 rounded-full border-[1.5px] border-ink-3/60" />
-            <span className="truncate">{a.description ?? a.type ?? a.id}</span>
-            <span className={cn("ml-auto shrink-0 text-[10.5px] font-semibold", a.status === "failed" && "text-red-600 dark:text-red-400")}>{a.status}</span>
-            <span className="shrink-0 text-[11px] tabular">{a.endedAt ? `${ago(a.endedAt, now)} ago` : `started ${ago(a.startedAt, now)} ago`}</span>
-          </li>
-        ))
-      )}
-    </ul>
-  );
-}
-
 const KIND_DOT: Record<string, string> = {
   prompt: "bg-brand-500",
   tool: "bg-gray-400",
@@ -915,8 +884,20 @@ const KIND_DOT: Record<string, string> = {
   permission: "bg-amber-500",
 };
 
-function Activity({ session, now }: { session?: AdmiralSession; now: number }) {
+/**
+ * What the agent did, newest first. Each line opens the Conversation tab at the turn it
+ * belongs to (the last prompt sent before it).
+ */
+function Activity({ session, now, turns, onJump }: { session?: AdmiralSession; now: number; turns: Turn[]; onJump: (index: number) => void }) {
   const items = [...(session?.activity ?? [])].reverse().slice(0, 25);
+  const starts = turns.map((t) => (t.at ? Date.parse(t.at) : NaN));
+  const turnOf = (at: number) => {
+    let found = -1;
+    starts.forEach((s, i) => {
+      if (!Number.isNaN(s) && s <= at + 1000) found = i;
+    });
+    return found >= 0 ? turns[found].index : undefined;
+  };
   return (
     <>
       {items.length === 0 ? (
@@ -929,7 +910,11 @@ function Activity({ session, now }: { session?: AdmiralSession; now: number }) {
                 key={`${it.at}-${it.text}`}
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="relative pb-2 pl-3.5 text-xs leading-5"
+                className={cn("relative pb-2 pl-3.5 text-xs leading-5", turnOf(it.at) !== undefined && "cursor-pointer rounded-r-md hover:bg-ink/[0.04]")}
+                onClick={() => {
+                  const i = turnOf(it.at);
+                  if (i !== undefined) onJump(i);
+                }}
               >
                 <span className={cn("absolute top-[7px] -left-[3.5px] size-[6px] rounded-full ring-2 ring-canvas", KIND_DOT[it.kind] ?? "bg-gray-400")} />
                 <div className="flex gap-2">
@@ -944,6 +929,7 @@ function Activity({ session, now }: { session?: AdmiralSession; now: number }) {
     </>
   );
 }
+
 
 /** A session found running without the plugin: what OpenAdmiral can and cannot do, and how to connect it. */
 function Unplugged({ agent, installed }: { agent: Agent; installed: boolean }) {
