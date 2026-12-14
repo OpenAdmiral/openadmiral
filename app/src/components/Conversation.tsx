@@ -40,6 +40,15 @@ export function ActivityFeed({ transcript, activity, running, now, active, onJum
   const scroller = useRef<HTMLDivElement>(null);
   const { turns, loading, found } = transcript;
   const last = turns.at(-1)?.index;
+  // The turn picked here stays marked until the reading in Conversation moves on: a jump to
+  // one of the last turns cannot bring it to the top, so what is read there is still the one
+  // before.
+  const [picked, setPicked] = useState<{ turn: number; at: number } | null>(null);
+  useEffect(() => {
+    // A change of what is read once the jump has settled: the person scrolled there.
+    setPicked((p) => (p && Date.now() - p.at > 1200 ? null : p));
+  }, [active]);
+  const marked = picked ? picked.turn : active;
 
   const entries = useMemo(() => {
     const out: Entry[] = [];
@@ -68,9 +77,9 @@ export function ActivityFeed({ transcript, activity, running, now, active, onJum
 
   // The turn being read in the Conversation tab stays in view.
   useEffect(() => {
-    if (active === null) return;
-    scroller.current?.querySelector(`[data-turn="${active}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [active]);
+    if (marked === null) return;
+    scroller.current?.querySelector(`[data-turn="${marked}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [marked]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -92,13 +101,17 @@ export function ActivityFeed({ transcript, activity, running, now, active, onJum
         ) : (
           <ol className="relative ml-[5px] border-l border-line">
             {shown.map((e) => {
-              const isActive = e.turn !== undefined && e.turn === active;
+              const isActive = e.turn !== undefined && e.turn === marked;
               const live = running && e.turn === last && (e.kind === "prompt" || e.kind === "command");
               return (
                 <li
                   key={e.key}
                   data-turn={e.kind === "prompt" || e.kind === "command" ? e.turn : undefined}
-                  onClick={() => e.turn !== undefined && onJump(e.turn)}
+                  onClick={() => {
+                    if (e.turn === undefined) return;
+                    setPicked({ turn: e.turn, at: Date.now() });
+                    onJump(e.turn);
+                  }}
                   className={cn("relative rounded-r-md py-1 pr-1 pl-3.5 text-xs leading-5", e.turn !== undefined && "cursor-pointer hover:bg-line/70", isActive && "bg-brand-500/[0.07]")}
                 >
                   <span className={cn("absolute top-[11px] -left-[3.5px] size-[6px] rounded-full ring-2 ring-canvas", DOT[e.kind], live && "animate-breathe")} />
