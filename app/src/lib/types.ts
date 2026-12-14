@@ -41,6 +41,8 @@ export type AdmiralSession = {
   subagents?: { id: string; type?: string; description?: string; status: "running" | "done" | "failed"; startedAt: number; endedAt?: number; progress?: { percent: number; step?: string; at: number }[] }[];
   activity?: { at: number; kind: "prompt" | "tool" | "reply" | "sent" | "received" | "permission"; text: string }[];
   startedAt: number;
+  /** When it last came back in a new process (resumed); see isPhantom. */
+  resumedAt?: number;
   updatedAt: number;
   /** Added by the app: whether Claude Code saved a transcript for it. */
   hasTranscript?: boolean;

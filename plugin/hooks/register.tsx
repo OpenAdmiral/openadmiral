@@ -48,6 +48,8 @@ type AdmiralSession = {
   host?: Host                  // where it runs: { app: 'VS Code', kind: 'extension' | 'terminal' }
   plugin?: { loadedAt: number }  // when this code was loaded: the app compares it with the plugin's files to spot a session needing /reload-plugins
   startedAt: number
+  /** When this session last came back (resumed) in a new process. */
+  resumedAt?: number
   updatedAt: number
 }
 
@@ -641,6 +643,9 @@ export const register: Register = on => {
       project: basename(e.cwd),
       status: 'idle',
       startedAt: previous.startedAt ?? now,
+      // A session that had a file already is being resumed: the app keeps showing it while
+      // `claude agents` has yet to list the new process.
+      ...(previous.sessionId ? { resumedAt: now } : {}),
       updatedAt: now,
       tasks: previous.tasks,
       subagents: previous.subagents,

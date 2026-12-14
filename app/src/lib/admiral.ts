@@ -71,6 +71,8 @@ export function pluginDown(s: AdmiralSession, c: CliAgent, now = Date.now()) {
 export function isPhantom(s: AdmiralSession, listed: boolean, misses: number, now = Date.now()) {
   if (listed) return false;
   if (s.hasTranscript === false) return true;
+  // Just resumed: its new process takes a few seconds to be listed.
+  if (s.resumedAt && now - s.resumedAt < STALE_MS) return false;
   const fresh = now - s.updatedAt < STALE_MS;
   return fresh && s.status !== "ended" && misses >= 2;
 }

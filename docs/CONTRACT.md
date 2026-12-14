@@ -35,6 +35,7 @@ type AdmiralSession = {
   dirty?: number               // count of changed files (`git status --porcelain`)
   model?: string
   status: 'starting' | 'idle' | 'working' | 'waiting' | 'ended'
+  resumedAt?: number           // set at session.start when a file for this session already existed (resumed): the app does not take it for a dead one while `claude agents` has yet to list it
   waiting?: { reason: 'permission' | 'question' | 'idle_prompt'; detail?: string; since: number }
   turn?: { startedAt: number; prompt: string;  // present while status === 'working'
     progress?: { percent: number; step?: string; at: number }[] }  // the model's reports this turn, oldest first (≤ 40)

@@ -11,6 +11,10 @@ const session = (over: Partial<AdmiralSession> = {}): AdmiralSession => ({
 
 describe("session files that are not real sessions", () => {
   it("a listed session is always real", () => expect(isPhantom(session(), true, 9, now)).toBe(false));
+  it("a session just resumed stays while its new process is not listed yet", () => {
+    expect(isPhantom(session({ resumedAt: now - 5_000 }), false, 5, now)).toBe(false);
+    expect(isPhantom(session({ resumedAt: now - 600_000 }), false, 5, now)).toBe(true);
+  });
   it("a fresh, unlisted file is hidden after two missed polls, not before", () => {
     expect(isPhantom(session(), false, 1, now)).toBe(false);
     expect(isPhantom(session(), false, 2, now)).toBe(true);
